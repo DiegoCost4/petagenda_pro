@@ -41,6 +41,7 @@ def has_conflict(data_agendamento: date, hora_inicio: str, hora_fim: str, ignore
     query = Agendamento.query.filter(
         Agendamento.data == data_agendamento,
         Agendamento.status.notin_(["Cancelado", "Faltou"]),
+        Agendamento.excluido_em.is_(None),
     )
     if ignore_id:
         query = query.filter(Agendamento.id != ignore_id)

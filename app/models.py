@@ -365,6 +365,8 @@ class Agendamento(TimestampMixin, db.Model):
     forma_pagamento = db.Column(db.String(30))
     pago = db.Column(db.Boolean, default=False, nullable=False)
     observacoes = db.Column(db.Text)
+    excluido_em = db.Column(db.DateTime, index=True)
+    excluido_por_id = db.Column(db.Integer, db.ForeignKey("users.id"))
 
     tutor = db.relationship("Tutor", back_populates="agendamentos")
     pet = db.relationship("Pet", back_populates="agendamentos")
@@ -377,10 +379,11 @@ class Agendamento(TimestampMixin, db.Model):
     )
     pagamento = db.relationship("Pagamento", back_populates="agendamento", uselist=False, cascade="all, delete-orphan")
     pacote_uso = db.relationship("UsoPacote", back_populates="agendamento", uselist=False, cascade="all, delete-orphan")
+    excluido_por = db.relationship("User", foreign_keys=[excluido_por_id])
 
     @property
     def is_ativo(self):
-        return self.status not in {"Cancelado", "Faltou"}
+        return self.excluido_em is None and self.status not in {"Cancelado", "Faltou"}
 
     @property
     def pacote_cliente(self):

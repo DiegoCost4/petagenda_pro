@@ -222,7 +222,27 @@ def cliente_detalhe(pacote_cliente_id):
     root_id = pacote_cliente.contrato_id or pacote_cliente.id
     ciclos = PacoteCliente.query.filter(or_(PacoteCliente.id == root_id, PacoteCliente.contrato_id == root_id)).order_by(PacoteCliente.data_inicio.desc(), PacoteCliente.id.desc()).all()
     hoje = date.today()
-    return render_template("pacotes/cliente_detalhe.html", pacote_cliente=pacote_cliente, usos=usos, ciclos=ciclos, hoje=hoje, novo_inicio=pacote_cliente.data_fim + timedelta(days=1), novo_fim=vencimento(pacote_cliente.data_fim + timedelta(days=1)))
+    return render_template("pacotes/cliente_detalhe.html", pacote_cliente=pacote_cliente, usos=usos, ciclos=ciclos, hoje=hoje, formas=[forma for forma in FORMAS_PAGAMENTO if forma != "Pacote"], novo_inicio=pacote_cliente.data_fim + timedelta(days=1), novo_fim=vencimento(pacote_cliente.data_fim + timedelta(days=1)))
+
+
+@bp.route("/cliente/<int:pacote_cliente_id>/pagar", methods=["POST"])
+@login_required
+def cliente_pagar(pacote_cliente_id):
+    pacote_cliente = db.get_or_404(PacoteCliente, pacote_cliente_id)
+    if pacote_cliente.pago:
+        flash("O pagamento deste pacote já foi registrado.", "info")
+        return redirect(url_for("pacotes.cliente_detalhe", pacote_cliente_id=pacote_cliente.id))
+    forma = (request.form.get("forma_pagamento") or "").strip()
+    data_pagamento = parse_date(request.form.get("data_pagamento"))
+    if forma not in FORMAS_PAGAMENTO or forma == "Pacote" or not data_pagamento:
+        flash("Informe uma forma e data de pagamento válidas.", "warning")
+        return redirect(url_for("pacotes.cliente_detalhe", pacote_cliente_id=pacote_cliente.id))
+    pacote_cliente.pago = True
+    pacote_cliente.forma_pagamento = forma
+    pacote_cliente.data_pagamento = data_pagamento
+    db.session.commit()
+    flash("Pagamento do pacote registrado.", "success")
+    return redirect(url_for("pacotes.cliente_detalhe", pacote_cliente_id=pacote_cliente.id))
 
 
 @bp.route("/renovacoes")

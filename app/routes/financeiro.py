@@ -27,7 +27,10 @@ def index():
     agendamentos = Agendamento.query.filter(
         Agendamento.data >= data_ini,
         Agendamento.data <= data_fim,
-        Agendamento.status.notin_(["Cancelado", "Faltou"]),
+        or_(
+            (Agendamento.excluido_em.is_(None) & Agendamento.status.notin_(["Cancelado", "Faltou"])),
+            Agendamento.pagamento.has(),
+        ),
     ).order_by(Agendamento.data.desc(), Agendamento.hora_inicio).all()
 
     pacotes_periodo = PacoteCliente.query.filter(
@@ -46,7 +49,8 @@ def index():
         ),
     ).order_by(Hospedagem.entrada.desc(), Hospedagem.id.desc()).all()
 
-    total_previsto_atendimentos = sum((Decimal(a.valor or 0) for a in agendamentos), Decimal("0"))
+    total_previsto_atendimentos = sum((Decimal(a.valor or 0) for a in agendamentos
+                                      if not a.excluido_em and a.status not in {"Cancelado", "Faltou"}), Decimal("0"))
     total_previsto_pacotes = sum((Decimal(p.valor or 0) for p in pacotes_periodo), Decimal("0"))
     total_previsto_hotel = sum((Decimal(h.total or 0) for h in hospedagens_periodo), Decimal("0"))
     total_recebido_atendimentos = (

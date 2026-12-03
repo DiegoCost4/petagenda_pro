@@ -6,11 +6,12 @@
     <h1 class="page-title h3 mb-1">Agenda</h1>
     <p class="subtle mb-0">{{ data_ref.strftime('%d/%m/%Y') }}</p>
   </div>
-  <a class="btn btn-primary" href="{{ url_for('agenda.novo', data=data_ref.strftime('%Y-%m-%d')) }}"><i class="bi bi-plus-lg me-1"></i>Novo agendamento</a>
+  <div class="d-flex gap-2 flex-wrap"><a class="btn btn-light" href="{{ url_for('agenda.index', data=data_ref.strftime('%Y-%m-%d'), excluidos='' if excluidos else '1') }}">{{ 'Voltar à agenda' if excluidos else 'Ver excluídos' }}</a><a class="btn btn-primary" href="{{ url_for('agenda.novo', data=data_ref.strftime('%Y-%m-%d')) }}"><i class="bi bi-plus-lg me-1"></i>Novo agendamento</a></div>
 </div>
 
 <div class="card card-soft p-3 p-md-4 mb-3">
   <form class="row g-2 align-items-end">
+    {% if excluidos %}<input type="hidden" name="excluidos" value="1">{% endif %}
     <div class="col-12 col-md-4">
       <label class="form-label">Data</label>
       <input class="form-control" type="date" name="data" value="{{ data_ref.strftime('%Y-%m-%d') }}">
@@ -24,8 +25,8 @@
     </div>
     <div class="col-12 col-md-4 d-flex gap-2">
       <button class="btn btn-outline-primary flex-fill"><i class="bi bi-search"></i> Filtrar</button>
-      <a class="btn btn-light" href="{{ url_for('agenda.index', data=ontem.strftime('%Y-%m-%d')) }}"><i class="bi bi-chevron-left"></i></a>
-      <a class="btn btn-light" href="{{ url_for('agenda.index', data=amanha.strftime('%Y-%m-%d')) }}"><i class="bi bi-chevron-right"></i></a>
+      <a class="btn btn-light" href="{{ url_for('agenda.index', data=ontem.strftime('%Y-%m-%d'), excluidos='1' if excluidos else '') }}"><i class="bi bi-chevron-left"></i></a>
+      <a class="btn btn-light" href="{{ url_for('agenda.index', data=amanha.strftime('%Y-%m-%d'), excluidos='1' if excluidos else '') }}"><i class="bi bi-chevron-right"></i></a>
     </div>
   </form>
 </div>
@@ -33,7 +34,7 @@
 <div class="row g-3">
   <div class="col-lg-8">
     <div class="card card-soft p-3 p-md-4 holiday-panel holiday-panel--module">
-      <h2 class="h5 fw-bold mb-3 holiday-panel-title holiday-panel-title--sprig">Atendimentos do dia</h2>
+      <h2 class="h5 fw-bold mb-3 holiday-panel-title holiday-panel-title--sprig">{{ 'Agendamentos excluídos' if excluidos else 'Atendimentos do dia' }}</h2>
       {% if agendamentos %}
         <div class="vstack gap-3">
           {% for item in agendamentos %}
@@ -52,7 +53,7 @@
                   </div>
                 </div>
                 <div class="text-end">
-                  <span class="badge text-bg-{{ item.badge_class }} rounded-pill">{{ item.status }}</span>
+                  <span class="badge text-bg-{{ 'dark' if item.excluido_em else item.badge_class }} rounded-pill">{{ 'Excluído' if item.excluido_em else item.status }}</span>
                   {% if item.coberto_por_pacote %}
                     <div class="small {{ 'text-success' if item.is_ativo else 'text-muted' }} mt-1">{{ 'Crédito usado' if item.is_ativo else 'Crédito devolvido' }}</div>
                     {% if item.valor > 0 %}

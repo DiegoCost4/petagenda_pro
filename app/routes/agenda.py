@@ -1,7 +1,7 @@
 from datetime import datetime, date, timedelta
 from decimal import Decimal
-from flask import Blueprint, render_template, request, redirect, url_for, flash, jsonify
-from flask_login import login_required
+from flask import Blueprint, render_template, request, redirect, url_for, flash, jsonify, abort
+from flask_login import login_required, current_user
 from app.extensions import db
 from app.models import Agendamento, AgendamentoServico, Tutor, Pet, Servico, BloqueioAgenda, Pagamento, PacoteCliente, UsoPacote
 from app.utils import (
@@ -196,7 +196,10 @@ def sincronizar_pagamento_agendamento(agendamento, data_pagamento, pacote_client
 def index():
     data_ref = parse_date_or_today(request.args.get("data"))
     status = request.args.get("status", "").strip()
-    query = Agendamento.query.filter_by(data=data_ref)
+    excluidos = request.args.get("excluidos") == "1"
+    query = Agendamento.query.filter_by(data=data_ref).filter(
+        Agendamento.excluido_em.isnot(None) if excluidos else Agendamento.excluido_em.is_(None)
+    )
     if status:
         query = query.filter_by(status=status)
     agendamentos = query.order_by(Agendamento.hora_inicio).all()
@@ -208,6 +211,7 @@ def index():
         bloqueios=bloqueios,
         status_options=STATUS_AGENDAMENTO,
         status=status,
+        excluidos=excluidos,
         ontem=data_ref - timedelta(days=1),
         amanha=data_ref + timedelta(days=1),
     )
@@ -314,6 +318,8 @@ def detalhe(agendamento_id):
 @login_required
 def editar(agendamento_id):
     agendamento = db.get_or_404(Agendamento, agendamento_id)
+    if agendamento.excluido_em:
+        abort(404)
     tutores = Tutor.query.filter_by(ativo=True).order_by(Tutor.nome).all()
     servicos = Servico.query.filter_by(ativo=True).order_by(Servico.nome, Servico.porte).all()
 
@@ -393,6 +399,8 @@ def editar(agendamento_id):
 @login_required
 def status(agendamento_id):
     agendamento = db.get_or_404(Agendamento, agendamento_id)
+    if agendamento.excluido_em:
+        abort(404)
     novo_status = request.form.get("status")
     if novo_status not in STATUS_AGENDAMENTO:
         flash("Status inválido.", "warning")
@@ -408,10 +416,12 @@ def status(agendamento_id):
     return redirect(request.referrer or url_for("agenda.detalhe", agendamento_id=agendamento.id))
 
 
-@bp.route("/<int:agendamento_id>/excluir", methods=["POST"])
+@bp.route("/<int:agendamento_id>/cancelar", methods=["POST"])
 @login_required
-def excluir(agendamento_id):
+def cancelar(agendamento_id):
     agendamento = db.get_or_404(Agendamento, agendamento_id)
+    if agendamento.excluido_em:
+        abort(404)
     agendamento.status = "Cancelado"
     if agendamento.pacote_cliente and (agendamento.pacote_cliente.status != "Ativo" or agendamento.pacote_cliente.data_fim < date.today()):
         db.session.flush()
@@ -419,6 +429,23 @@ def excluir(agendamento_id):
     db.session.commit()
     flash("Agendamento cancelado; histórico preservado.", "info")
     return redirect(url_for("agenda.index", data=agendamento.data.strftime("%Y-%m-%d")))
+
+
+@bp.route("/<int:agendamento_id>/excluir", methods=["POST"])
+@login_required
+def excluir(agendamento_id):
+    agendamento = db.get_or_404(Agendamento, agendamento_id)
+    if agendamento.excluido_em:
+        flash("Este agendamento já foi excluído.", "info")
+        return redirect(url_for("agenda.index", data=agendamento.data.isoformat()))
+    agendamento.excluido_em = datetime.utcnow()
+    agendamento.excluido_por_id = current_user.id
+    if agendamento.pacote_cliente and (agendamento.pacote_cliente.status != "Ativo" or agendamento.pacote_cliente.data_fim < date.today()):
+        db.session.flush()
+        agendamento.pacote_cliente.creditos_expirados = agendamento.pacote_cliente.saldo
+    db.session.commit()
+    flash("Agendamento excluído da agenda; histórico e pagamento preservados.", "info")
+    return redirect(url_for("agenda.index", data=agendamento.data.isoformat()))
 
 
 @bp.route("/api/pets")

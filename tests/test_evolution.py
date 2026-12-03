@@ -10,11 +10,12 @@ from config import Config
 from app import create_app, ensure_schema
 from app.extensions import db
 from app.models import (User, Tutor, Pet, Servico, Pacote, PacoteCliente,
-                        RenovacaoPacote, Hospedagem, HotelConfig, Agendamento, UsoPacote)
+                        RenovacaoPacote, Hospedagem, HotelConfig, Agendamento, UsoPacote, Pagamento)
 from app.package_cycles import decidir, pendencias, vencimento
 from scripts.corrigir_validade import audit_models, audit_rows, apply_rows
 from app.routes.hotel import calcular
 from app.routes.dashboard import db_total_recebido
+from app.utils import has_conflict
 
 
 class EvolutionTests(unittest.TestCase):
@@ -337,6 +338,103 @@ class EvolutionTests(unittest.TestCase):
         item = db.session.get(Hospedagem, item_id)
         self.assertFalse(item.pago)
         self.assertIsNone(item.data_pagamento)
+
+    def test_closed_package_can_be_paid_without_reopening(self):
+        today = date.today()
+        cycle = self.cycle(today - timedelta(days=40), today - timedelta(days=10))
+        cycle.status = 'Encerrado'
+        cycle.encerrado_em = today - timedelta(days=10)
+        db.session.commit()
+        page = self.client.get(f'/pacotes/cliente/{cycle.id}').get_data(as_text=True)
+        self.assertIn('Marcar pacote como pago', page)
+        self.client.post(f'/pacotes/cliente/{cycle.id}/pagar', data={
+            'forma_pagamento': 'Pacote', 'data_pagamento': today.isoformat(),
+        })
+        self.assertFalse(cycle.pago)
+        response = self.client.post(f'/pacotes/cliente/{cycle.id}/pagar', data={
+            'forma_pagamento': 'Pix', 'data_pagamento': today.isoformat(),
+        })
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual((cycle.status, cycle.encerrado_em, cycle.pago,
+                          cycle.forma_pagamento, cycle.data_pagamento),
+                         ('Encerrado', today - timedelta(days=10), True, 'Pix', today))
+        self.assertEqual(db_total_recebido(today, today), Decimal('180'))
+        self.client.post(f'/pacotes/cliente/{cycle.id}/pagar', data={
+            'forma_pagamento': 'Dinheiro', 'data_pagamento': today.isoformat(),
+        })
+        self.assertEqual(cycle.forma_pagamento, 'Pix')
+        self.assertEqual(db_total_recebido(today, today), Decimal('180'))
+
+    def test_cancel_and_soft_delete_are_distinct_and_restore_credit(self):
+        today = date.today()
+        cycle = self.cycle(today, today + timedelta(days=30))
+        booking = Agendamento(tutor=self.tutor, pet=self.pet, servico=self.service,
+                              data=today, hora_inicio='09:00', hora_fim='10:00',
+                              valor=0, status='Confirmado')
+        db.session.add(booking)
+        db.session.flush()
+        db.session.add(UsoPacote(pacote_cliente=cycle, agendamento=booking,
+                                 data_consumo=today, quantidade=1))
+        db.session.commit()
+        self.assertEqual(cycle.saldo, 3)
+        self.client.post(f'/agenda/{booking.id}/cancelar')
+        self.assertEqual((booking.status, booking.excluido_em, cycle.saldo),
+                         ('Cancelado', None, 4))
+        self.assertIn('Cancelado', self.client.get('/agenda/', query_string={'data': today.isoformat()}).get_data(as_text=True))
+        self.client.post(f'/agenda/{booking.id}/excluir')
+        self.assertIsNotNone(booking.excluido_em)
+        self.assertEqual(booking.excluido_por_id, self.user.id)
+        self.assertEqual(booking.status, 'Cancelado')
+        self.assertEqual(cycle.saldo, 4)
+        self.assertNotIn(f'/agenda/{booking.id}', self.client.get('/agenda/', query_string={'data': today.isoformat()}).get_data(as_text=True))
+        self.assertIn(f'/agenda/{booking.id}', self.client.get('/agenda/', query_string={'data': today.isoformat(), 'excluidos': '1'}).get_data(as_text=True))
+        self.assertEqual(self.client.get(f'/agenda/{booking.id}/editar').status_code, 404)
+
+    def test_deleting_paid_booking_preserves_payment_and_frees_slot(self):
+        today = date.today()
+        cycle = self.cycle(today, today + timedelta(days=30))
+        booking = Agendamento(tutor=self.tutor, pet=self.pet, servico=self.service,
+                              data=today, hora_inicio='09:00', hora_fim='10:00',
+                              valor=20, status='Confirmado', pago=True,
+                              forma_pagamento='Pix')
+        db.session.add(booking)
+        db.session.flush()
+        db.session.add(UsoPacote(pacote_cliente=cycle, agendamento=booking,
+                                 data_consumo=today, quantidade=1))
+        db.session.add(Pagamento(agendamento=booking, valor=20,
+                                 forma_pagamento='Pix', data_pagamento=today,
+                                 status='Pago'))
+        db.session.commit()
+        self.assertTrue(has_conflict(today, '09:00', '10:00'))
+        self.client.post(f'/agenda/{booking.id}/excluir')
+        self.assertEqual(cycle.saldo, 4)
+        self.assertFalse(has_conflict(today, '09:00', '10:00'))
+        self.assertEqual(booking.status, 'Confirmado')
+        self.assertTrue(booking.pago)
+        self.assertIsNotNone(booking.pagamento)
+        self.assertEqual(db_total_recebido(today, today), Decimal('20'))
+        finance = self.client.get('/financeiro/', query_string={
+            'data_ini': today.isoformat(), 'data_fim': today.isoformat(),
+        }).get_data(as_text=True)
+        self.assertIn('Excluído', finance)
+        self.assertIn('Pago', finance)
+
+    def test_soft_delete_timestamp_upgrade_existing_rows(self):
+        today = date.today()
+        booking = Agendamento(tutor=self.tutor, pet=self.pet, servico=self.service,
+                              data=today, hora_inicio='09:00', hora_fim='10:00', valor=50)
+        db.session.add(booking)
+        db.session.commit()
+        booking_id = booking.id
+        db.session.remove()
+        with db.engine.begin() as connection:
+            connection.execute(text('DROP INDEX ix_agendamentos_excluido_em'))
+            connection.execute(text('ALTER TABLE agendamentos DROP COLUMN excluido_em'))
+        ensure_schema(self.app)
+        ensure_schema(self.app)
+        columns = {column['name'] for column in inspect(db.engine).get_columns('agendamentos')}
+        self.assertTrue({'excluido_em', 'excluido_por_id'} <= columns)
+        self.assertIsNone(db.session.get(Agendamento, booking_id).excluido_em)
 
     def test_new_pages_render_with_real_records(self):
         cycle = self.cycle(date.today(), date.today() + timedelta(days=29))

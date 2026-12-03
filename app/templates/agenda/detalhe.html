@@ -7,7 +7,7 @@
     <h1 class="page-title h3 mt-2 mb-0">{{ agendamento.pet.nome }}</h1>
     <p class="subtle mb-0">{{ agendamento.data.strftime('%d/%m/%Y') }} • {{ agendamento.hora_inicio }} às {{ agendamento.hora_fim }}</p>
   </div>
-  <span class="badge text-bg-{{ agendamento.badge_class }} rounded-pill fs-6 px-3 py-2">{{ agendamento.status }}</span>
+  <span class="badge text-bg-{{ 'dark' if agendamento.excluido_em else agendamento.badge_class }} rounded-pill fs-6 px-3 py-2">{{ 'Excluído' if agendamento.excluido_em else agendamento.status }}</span>
 </div>
 
 <div class="row g-3">
@@ -29,6 +29,7 @@
       <hr>
       <h3 class="h6 fw-bold">Observações do atendimento</h3>
       <p class="mb-0">{{ agendamento.observacoes or 'Nenhuma observação.' }}</p>
+      {% if agendamento.excluido_em %}<hr><p class="mb-0 small text-muted">Excluído em {{ agendamento.excluido_em.strftime('%d/%m/%Y %H:%M') }} UTC por {{ agendamento.excluido_por.nome if agendamento.excluido_por else 'usuário não identificado' }}. Status anterior: {{ agendamento.status }}. Pagamento e vínculo com o pacote foram preservados.</p>{% endif %}
     </div>
 
     <div class="card card-soft p-3 p-md-4">
@@ -38,6 +39,7 @@
     </div>
   </div>
   <div class="col-lg-5">
+    {% if not agendamento.excluido_em %}
     <div class="card card-soft p-3 p-md-4 mb-3">
       <h2 class="h5 fw-bold mb-3">Atualizar status</h2>
       <form method="post" action="{{ url_for('agenda.status', agendamento_id=agendamento.id) }}" class="d-grid gap-2">
@@ -86,11 +88,16 @@
       <div class="d-grid gap-2">
         <a class="btn btn-outline-primary" href="{{ url_for('agenda.novo', tutor_id=agendamento.tutor_id, data=agendamento.data.strftime('%Y-%m-%d'), hora_inicio=agendamento.hora_inicio) }}"><i class="bi bi-plus-lg me-1"></i>Agendar outro pet</a>
         <a class="btn btn-light" href="{{ url_for('agenda.editar', agendamento_id=agendamento.id) }}"><i class="bi bi-pencil me-1"></i>Editar</a>
-        <form method="post" action="{{ url_for('agenda.excluir', agendamento_id=agendamento.id) }}" data-confirm="Cancelar este agendamento e preservar seu histórico?">
-          <button class="btn btn-outline-danger w-100"><i class="bi bi-x-circle me-1"></i>Cancelar</button>
+        {% if agendamento.status != 'Cancelado' %}<form method="post" action="{{ url_for('agenda.cancelar', agendamento_id=agendamento.id) }}" data-confirm="Cancelar este agendamento? Ele continuará visível na agenda e o crédito do pacote será devolvido.">
+          <button class="btn btn-outline-warning w-100"><i class="bi bi-x-circle me-1"></i>Cancelar agendamento</button>
+        </form>{% endif %}
+        <form method="post" action="{{ url_for('agenda.excluir', agendamento_id=agendamento.id) }}" data-confirm="Excluir este agendamento da agenda? O registro ficará no histórico de excluídos, o crédito será devolvido e pagamentos já registrados serão preservados.">
+          <button class="btn btn-outline-danger w-100"><i class="bi bi-trash me-1"></i>Excluir agendamento</button>
         </form>
+        <p class="small text-muted mb-0">Cancelar mantém o item visível na agenda. Excluir retira o item da agenda e mantém um registro para auditoria.</p>
       </div>
     </div>
+    {% endif %}
   </div>
 </div>
 {% endblock %}

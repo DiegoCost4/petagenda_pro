@@ -125,6 +125,16 @@ def ensure_schema(app):
                 if name not in package_columns:
                     connection.execute(text(f"ALTER TABLE pacotes_clientes ADD COLUMN {name} {definition}"))
             connection.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS uq_pacote_ciclo_anterior ON pacotes_clientes(ciclo_anterior_id)"))
+        booking_columns = {column["name"] for column in inspector.get_columns("agendamentos")}
+        booking_additions = {
+            "excluido_em": "TIMESTAMP",
+            "excluido_por_id": "INTEGER REFERENCES users(id)",
+        }
+        with db.engine.begin() as connection:
+            for name, definition in booking_additions.items():
+                if name not in booking_columns:
+                    connection.execute(text(f"ALTER TABLE agendamentos ADD COLUMN {name} {definition}"))
+            connection.execute(text("CREATE INDEX IF NOT EXISTS ix_agendamentos_excluido_em ON agendamentos(excluido_em)"))
         hotel_columns = {column["name"] for column in inspector.get_columns("hospedagens")}
         hotel_additions = {
             "pago": "BOOLEAN NOT NULL DEFAULT 0",

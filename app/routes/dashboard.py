@@ -25,7 +25,7 @@ def brl_plain_filter(value):
 @login_required
 def index():
     hoje = date.today()
-    agendamentos_hoje = Agendamento.query.filter_by(data=hoje).order_by(Agendamento.hora_inicio).all()
+    agendamentos_hoje = Agendamento.query.filter_by(data=hoje).filter(Agendamento.excluido_em.is_(None)).order_by(Agendamento.hora_inicio).all()
     ativos_hoje = [a for a in agendamentos_hoje if a.status not in ["Cancelado", "Faltou"]]
     pacotes_hoje = PacoteCliente.query.filter(
         PacoteCliente.status != "Cancelado",
@@ -48,6 +48,7 @@ def index():
     agenda_semana = Agendamento.query.filter(
         Agendamento.data >= semana_inicio,
         Agendamento.data <= semana_fim,
+        Agendamento.excluido_em.is_(None),
     ).order_by(Agendamento.data, Agendamento.hora_inicio).all()
 
     return render_template(

@@ -40,7 +40,7 @@
               <div class="d-flex justify-content-between gap-2">
                 <div>
                   <div class="fw-bold">{{ agendamento.data.strftime('%d/%m/%Y') }} às {{ agendamento.hora_inicio }} - {{ agendamento.servicos_descricao }}</div>
-                  <div class="subtle small">{{ agendamento.status }}{% if agendamento.is_ativo %} • 1 crédito consumido{% else %} • crédito devolvido{% endif %}</div>
+                  <div class="subtle small">{{ 'Excluído' if agendamento.excluido_em else agendamento.status }}{% if agendamento.is_ativo %} • 1 crédito consumido{% else %} • crédito devolvido{% endif %}</div>
                 </div>
                 <span class="badge text-bg-{{ agendamento.badge_class }} rounded-pill align-self-start">{{ agendamento.status }}</span>
               </div>
@@ -67,6 +67,14 @@
       <p class="mb-1"><strong>Serviço:</strong> {{ pacote_cliente.pacote.servico.descricao }}</p>
       <p class="mb-1"><strong>Pagamento:</strong> {{ 'Pago' if pacote_cliente.pago else 'Pendente' }}</p>
       <p class="mb-1"><strong>Forma:</strong> {{ pacote_cliente.forma_pagamento or '-' }}</p>
+      {% if pacote_cliente.pago and pacote_cliente.data_pagamento %}<p class="mb-1"><strong>Data:</strong> {{ pacote_cliente.data_pagamento.strftime('%d/%m/%Y') }}</p>{% endif %}
+      {% if not pacote_cliente.pago %}
+      <form method="post" action="{{ url_for('pacotes.cliente_pagar', pacote_cliente_id=pacote_cliente.id) }}" class="row g-2 mt-2">
+        <div class="col-sm-6"><label class="form-label">Data do pagamento</label><input class="form-control" type="date" name="data_pagamento" value="{{ hoje.isoformat() }}" required></div>
+        <div class="col-sm-6"><label class="form-label">Forma</label><select class="form-select" name="forma_pagamento" required>{% for forma in formas %}<option value="{{ forma }}">{{ forma }}</option>{% endfor %}</select></div>
+        <div class="col-12"><button class="btn btn-primary w-100">Marcar pacote como pago</button></div>
+      </form>
+      {% endif %}
       <p class="mb-0"><strong>Observações:</strong><br>{{ pacote_cliente.observacoes or '-' }}</p>
     </div>
 

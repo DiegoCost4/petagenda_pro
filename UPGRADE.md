@@ -38,6 +38,14 @@ Guarde o dump fora do servidor e teste uma restauração em um banco isolado. Ap
 
 ## Mudanças de esquema
 
+### Exclusão lógica de agendamentos e pagamento tardio de pacotes
+
+Esta atualização adiciona `agendamentos.excluido_em` e `agendamentos.excluido_por_id`. Os registros antigos permanecem intactos. **Depois de publicar o código e antes de reiniciar o serviço**, pare as gravações, faça um backup novo e execute `python -m flask --app run.py upgrade-safe`. Execute o comando uma segunda vez para confirmar que a atualização é idempotente. Sem esse passo, as telas que consultam agendamentos falharão no banco antigo.
+
+Para SQLite, use `python -m flask --app run.py backup-db <caminho-novo>.db`; para PostgreSQL, faça `pg_dump --format=custom` e valide com `pg_restore --list`. Guarde o backup fora do diretório da implantação. Depois do upgrade, rode `python -m unittest discover -s tests -q`, inicie o serviço e confira um cancelamento, uma exclusão e o pagamento de um pacote encerrado.
+
+Cancelar mantém o agendamento na agenda. Excluir o oculta das listas operacionais, registra data e usuário, libera o horário e devolve o crédito do pacote quando ele havia sido consumido. O registro e qualquer pagamento recebido permanecem para auditoria; pagamentos de agendamentos excluídos continuam visíveis no financeiro, mas não entram no valor previsto de novos atendimentos. Registrar o pagamento de um pacote encerrado muda apenas seus campos financeiros e não reabre o ciclo.
+
 O upgrade também cria a tabela aditiva `system_settings` para preferências globais. A opção `christmas_decoration_enabled` começa desativada quando não há registro e só pode ser alterada por um administrador em **Configurações > Aparência do Sistema**. Nenhum registro operacional existente é modificado.
 
 `upgrade-safe` cria `renovacoes_pacote`, `hotel_config`, `hospedagens`, `hospedagem_pets` e `hospedagem_eventos`. Adiciona a `pacotes_clientes` as colunas `contrato_id`, `ciclo_anterior_id`, `tipo_renovacao`, `aprovado_em`, `aprovado_por_id`, `encerrado_em`, `creditos_expirados` e `dia_ancora`, além de um índice único sobre `ciclo_anterior_id`. A coluna antiga `pets.data_aniversario` continua coberta pelo upgrade. Nenhuma linha anterior é convertida, apagada ou renumerada. Cada vínculo legado é interpretado como seu primeiro ciclo; renovações passam a criar novas linhas vinculadas.
