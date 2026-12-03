@@ -3,6 +3,7 @@ from decimal import Decimal
 from flask_login import UserMixin
 from werkzeug.security import generate_password_hash, check_password_hash
 from .extensions import db
+from .package_validity import VALIDADE_DIAS
 
 
 class TimestampMixin:
@@ -121,7 +122,7 @@ class Pacote(TimestampMixin, db.Model):
     servico_id = db.Column(db.Integer, db.ForeignKey("servicos.id"), nullable=False, index=True)
     nome = db.Column(db.String(120), nullable=False, index=True)
     quantidade_atendimentos = db.Column(db.Integer, nullable=False)
-    validade_dias = db.Column(db.Integer, default=30, nullable=False)
+    validade_dias = db.Column(db.Integer, default=VALIDADE_DIAS, nullable=False)
     valor = db.Column(db.Numeric(10, 2), nullable=False)
     ativo = db.Column(db.Boolean, default=True, nullable=False)
     observacoes = db.Column(db.Text)

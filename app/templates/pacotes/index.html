@@ -116,7 +116,7 @@
             <div class="d-flex justify-content-between gap-2">
               <div>
                 <div class="fw-bold">{{ modelo.nome }}</div>
-                <div class="subtle small">{{ modelo.servico.nome }} • {{ modelo.quantidade_atendimentos }} atendimentos • {{ modelo.validade_dias }} dias</div>
+                <div class="subtle small">{{ modelo.servico.nome }} • {{ modelo.quantidade_atendimentos }} atendimentos • {{ pacote_validade_dias }} dias</div>
               </div>
               <span class="badge text-bg-{{ 'success' if modelo.ativo else 'secondary' }} rounded-pill align-self-start">{{ 'Ativo' if modelo.ativo else 'Inativo' }}</span>
             </div>

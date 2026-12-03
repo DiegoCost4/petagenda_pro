@@ -1,22 +1,16 @@
 """Regras de renovação. A consulta de pendências é derivada das datas, sem job frágil."""
-import calendar
 from datetime import date, datetime, timedelta
 from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
 from .extensions import db
 from .models import PacoteCliente, RenovacaoPacote
-
-
-def proximo_aniversario(inicio, dia_ancora=None):
-    """Dia 29/30/31 é limitado ao último dia do mês seguinte."""
-    year = inicio.year + (inicio.month == 12)
-    month = inicio.month % 12 + 1
-    return date(year, month, min(dia_ancora or inicio.day, calendar.monthrange(year, month)[1]))
+from .package_validity import VALIDADE_DIAS, vencimento
 
 
 def pendencias(hoje=None):
     hoje = hoje or date.today()
-    return (PacoteCliente.query.filter(PacoteCliente.status == "Ativo", PacoteCliente.data_fim < hoje)
+    return (PacoteCliente.query.filter(PacoteCliente.status == "Ativo", PacoteCliente.data_fim < hoje,
+                                       ~PacoteCliente.proximo_ciclo.has())
             .order_by(PacoteCliente.data_fim, PacoteCliente.id).all())
 
 
@@ -33,26 +27,23 @@ def decidir(ciclo_id, usuario_id, decisao, antecipada=False, hoje=None):
         raise ValueError("Este pacote ainda não venceu.")
     if antecipada and decisao != "Aprovada":
         raise ValueError("A renovação antecipada precisa ser aprovada.")
-    # Agendamentos futuros já vinculados ao ciclo antigo não podem ficar sem cobertura.
-    if antecipada and any(u.agendamento and u.agendamento.is_ativo and u.agendamento.data > hoje for u in ciclo.usos):
-        raise ValueError("Há agendamentos futuros neste ciclo. Reagende ou desvincule antes de renovar.")
-    expirados = ciclo.saldo
+    expirados = 0 if antecipada else ciclo.saldo
     tipo = "Antecipada" if antecipada else "Normal"
     try:
-        changed = db.session.execute(update(PacoteCliente).where(
-            PacoteCliente.id == ciclo_id, PacoteCliente.status == "Ativo"
-        ).values(status="Encerrado", encerrado_em=hoje, creditos_expirados=expirados))
-        if changed.rowcount != 1:
-            raise ValueError("Este ciclo já foi decidido por outro usuário.")
+        if not antecipada:
+            changed = db.session.execute(update(PacoteCliente).where(
+                PacoteCliente.id == ciclo_id, PacoteCliente.status == "Ativo"
+            ).values(status="Encerrado", encerrado_em=hoje, creditos_expirados=expirados))
+            if changed.rowcount != 1:
+                raise ValueError("Este ciclo já foi decidido por outro usuário.")
         novo = None
         if decisao == "Aprovada":
-            inicio = hoje if antecipada else max(hoje, ciclo.data_fim + timedelta(days=1))
-            ancora = inicio.day if antecipada else (ciclo.dia_ancora or ciclo.data_inicio.day)
+            inicio = ciclo.data_fim + timedelta(days=1) if antecipada else max(hoje, ciclo.data_fim + timedelta(days=1))
             novo = PacoteCliente(
                 pacote_id=ciclo.pacote_id, tutor_id=ciclo.tutor_id, pet_id=ciclo.pet_id,
                 contrato_id=ciclo.contrato_id or ciclo.id, ciclo_anterior_id=ciclo.id,
-                data_inicio=inicio, data_fim=proximo_aniversario(inicio, ancora) - timedelta(days=1),
-                dia_ancora=ancora,
+                data_inicio=inicio, data_fim=vencimento(inicio),
+                dia_ancora=inicio.day,
                 quantidade_total=ciclo.quantidade_total,
                 valor=ciclo.valor, pago=False, status="Ativo",
                 tipo_renovacao=tipo, aprovado_em=datetime.utcnow(), aprovado_por_id=usuario_id,

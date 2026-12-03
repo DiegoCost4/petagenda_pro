@@ -10,6 +10,7 @@ from flask_migrate import Migrate
 from sqlalchemy import inspect, text
 from .extensions import db
 from .models import User, HorarioFuncionamento, Servico, Pet, HotelConfig, SystemSetting
+from .package_validity import VALIDADE_DIAS
 
 login_manager = LoginManager()
 login_manager.login_view = "auth.login"
@@ -60,6 +61,10 @@ def create_app():
     app.register_blueprint(financeiro_bp)
     app.register_blueprint(configuracoes_bp)
     app.register_blueprint(hotel_bp)
+
+    @app.context_processor
+    def inject_package_validity():
+        return {"pacote_validade_dias": VALIDADE_DIAS}
 
     @app.errorhandler(404)
     def not_found(error):

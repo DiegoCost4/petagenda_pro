@@ -39,7 +39,6 @@
           <option
             value="{{ pacote.id }}"
             data-quantidade="{{ pacote.quantidade_atendimentos }}"
-            data-validade="{{ pacote.validade_dias }}"
             data-valor="{{ pacote.valor }}"
             {% if pacote_cliente and pacote_cliente.pacote_id == pacote.id %}selected{% endif %}
             data-price-label
@@ -53,7 +52,8 @@
       </div>
       <div class="col-md-3">
         <label class="form-label">Data final *</label>
-        <input class="form-control" type="date" name="data_fim" id="dataFim" value="{{ pacote_cliente.data_fim.strftime('%Y-%m-%d') if pacote_cliente and pacote_cliente.data_fim else '' }}" {% if not pacote_cliente.id %}readonly{% endif %} required>
+        <input class="form-control" type="date" name="data_fim" id="dataFim" value="{{ pacote_cliente.data_fim.strftime('%Y-%m-%d') if pacote_cliente and pacote_cliente.data_fim else '' }}" readonly required>
+        <div class="form-text">Calculada automaticamente: início + {{ pacote_validade_dias }} dias corridos.</div>
       </div>
       <div class="col-md-3">
         <label class="form-label">Créditos *</label>
@@ -115,12 +115,11 @@ const valorPacote = document.getElementById('valorPacote');
 const selectedPetId = {{ pacote_cliente.pet_id if pacote_cliente and pacote_cliente.pet_id else 'null' }};
 const editing = {{ 'true' if pacote_cliente and pacote_cliente.id else 'false' }};
 
-function fimMensal(dateValue) {
+function calcularVencimento(dateValue) {
   if (!dateValue) return '';
   const [year, month, day] = dateValue.split('-').map(Number);
-  const anniversary = new Date(Date.UTC(year, month, Math.min(day, new Date(Date.UTC(year, month + 1, 0)).getUTCDate())));
-  anniversary.setUTCDate(anniversary.getUTCDate() - 1);
-  return anniversary.toISOString().slice(0, 10);
+  const fim = new Date(Date.UTC(year, month - 1, day + {{ pacote_validade_dias }}));
+  return fim.toISOString().slice(0, 10);
 }
 
 async function carregarPets() {
@@ -147,12 +146,12 @@ function aplicarPacoteDefaults(force = false) {
   if (!opt || !opt.value) return;
   if (force || !editing || !quantidadeTotal.value) quantidadeTotal.value = opt.dataset.quantidade || '';
   if (force || !editing || !valorPacote.value) valorPacote.value = opt.dataset.valor || '';
-  if (!editing && dataInicio.value) dataFim.value = fimMensal(dataInicio.value);
+  if (dataInicio.value) dataFim.value = calcularVencimento(dataInicio.value);
 }
 
 tutorSelect.addEventListener('change', carregarPets);
 pacoteSelect.addEventListener('change', () => aplicarPacoteDefaults(true));
-dataInicio.addEventListener('change', () => aplicarPacoteDefaults(true));
+dataInicio.addEventListener('change', () => { dataFim.value = calcularVencimento(dataInicio.value); });
 if (!editing) aplicarPacoteDefaults();
 </script>
 {% endblock %}

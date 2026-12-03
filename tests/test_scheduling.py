@@ -279,7 +279,7 @@ class SchedulingTests(unittest.TestCase):
         self.assertEqual(PacoteCliente.query.count(), 1)
 
     def test_package_model_is_inactivated_without_losing_links(self):
-        unused = Pacote(servico=self.bath, nome='Avulso', quantidade_atendimentos=2, validade_dias=15, valor=95)
+        unused = Pacote(servico=self.bath, nome='Avulso', quantidade_atendimentos=2, validade_dias=30, valor=95)
         linked = Pacote(servico=self.bath, nome='Mensal', quantidade_atendimentos=4, validade_dias=30, valor=180)
         db.session.add_all([unused, linked])
         db.session.flush()

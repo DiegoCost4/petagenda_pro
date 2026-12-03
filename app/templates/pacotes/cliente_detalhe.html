@@ -75,10 +75,10 @@
       <div class="d-grid gap-2">
         {% if pacote_cliente.saldo_utilizavel > 0 %}<a class="btn btn-primary" href="{{ url_for('agenda.novo', pacote_cliente_id=pacote_cliente.id) }}"><i class="bi bi-calendar-plus me-1"></i>Agendar com este pacote</a>{% endif %}
         {% if pacote_cliente.status == 'Ativo' and pacote_cliente.data_inicio <= hoje <= pacote_cliente.data_fim %}
-        <form method="post" action="{{ url_for('pacotes.renovar', pacote_cliente_id=pacote_cliente.id) }}" data-confirm="Renovar antecipadamente? Saldo atual: {{ pacote_cliente.saldo }} crédito(s), que expirarão. Novo ciclo: {{ pacote_cliente.quantidade_total }} crédito(s), de {{ hoje.strftime('%d/%m/%Y') }} a {{ novo_fim.strftime('%d/%m/%Y') }}.">
+        {% if not pacote_cliente.proximo_ciclo %}<form method="post" action="{{ url_for('pacotes.renovar', pacote_cliente_id=pacote_cliente.id) }}" data-confirm="Registrar a renovação antecipada? Os {{ pacote_cliente.saldo }} crédito(s) atuais permanecerão disponíveis até {{ pacote_cliente.data_fim.strftime('%d/%m/%Y') }}. Novo ciclo: {{ pacote_cliente.quantidade_total }} crédito(s), de {{ novo_inicio.strftime('%d/%m/%Y') }} a {{ novo_fim.strftime('%d/%m/%Y') }}.">
           <input type="hidden" name="decisao" value="Aprovada"><input type="hidden" name="antecipada" value="1">
           <button class="btn btn-outline-primary w-100">Renovar pacote antecipadamente</button>
-        </form>
+        </form>{% endif %}
         {% endif %}
         <a class="btn btn-light" href="{{ url_for('pets.detalhe', pet_id=pacote_cliente.pet_id) }}"><i class="bi bi-heart me-1"></i>Abrir pet</a>
         {% if pacote_cliente.status == 'Ativo' %}

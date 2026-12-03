@@ -58,7 +58,7 @@
             <td class="fw-semibold">{{ pacote.nome }}</td>
             <td>{{ pacote.servico.nome }} - {{ pacote.servico.porte }}</td>
             <td>{{ pacote.quantidade_atendimentos }}</td>
-            <td>{{ pacote.validade_dias }} dias</td>
+            <td>{{ pacote_validade_dias }} dias</td>
             <td>{{ pacote.valor|brl }}</td>
             <td><span class="badge text-bg-{{ 'success' if pacote.ativo else 'secondary' }} rounded-pill">{{ 'Ativo' if pacote.ativo else 'Inativo' }}</span></td>
             <td class="text-end">

@@ -44,7 +44,25 @@ O upgrade também cria a tabela aditiva `system_settings` para preferências glo
 
 Para o financeiro do hotelzinho, o mesmo comando adiciona `pago`, `data_pagamento` e `forma_pagamento` à tabela `hospedagens`. Hospedagens existentes começam como pendentes; nenhum recebimento anterior é presumido.
 
-O vencimento é calculado ao consultar o backend. Não depende de um agendador em execução e não gera créditos sem decisão humana. Para contratos iniciados em 29, 30 ou 31, o aniversário usa o último dia dos meses curtos e recupera o dia original quando possível. Uma renovação antecipada redefine o aniversário para a nova data de início.
+O vencimento de cada ciclo é a data inicial mais 30 dias corridos, inclusive em fevereiro e na virada do ano. O vencimento operacional é calculado ao consultar o backend e não depende de um agendador em execução. A renovação continua exigindo decisão humana; não há rotina de renovação automática nesta versão. A renovação antecipada registra o próximo ciclo para começar no dia seguinte ao vencimento do atual, sem encerrar ou consumir seus créditos antes disso.
+
+## Auditoria e correção de validade dos ciclos existentes
+
+Depois de implantar o código e conferir o banco de destino, execute a simulação, sem escrita:
+
+```powershell
+python -m scripts.corrigir_validade
+```
+
+Cada linha de ciclo mostra identificador, cliente, pet, início, vencimento atual e corrigido, dias de validade, serviço, quantidade contratada, utilizada e disponível, status operacional e financeiro. A simulação também lista modelos cujo campo legado `validade_dias` difere de 30. Revise especialmente os ciclos com `impedimentos`: a correção simples criaria sobreposição entre ciclos ou deixaria agendamentos ativos fora do novo intervalo. Esses ciclos permanecem para correção individual.
+
+Depois da validação da simulação, pare as gravações da aplicação e execute a correção com um caminho **novo** para o backup:
+
+```powershell
+python -m scripts.corrigir_validade --apply --backup backups/petagenda-validade-antes.db
+```
+
+Para PostgreSQL, use um arquivo `.dump` no `--backup`; o comando cria um dump customizado e confere o catálogo com `pg_restore --list`. Para SQLite, usa a API de backup e `PRAGMA integrity_check`. Guarde o arquivo e o SHA256 emitido em local seguro. O comando altera `pacotes_clientes.data_fim`, zera `creditos_expirados` de ciclos ainda ativos e sem encerramento, e atualiza `pacotes.validade_dias` para 30. Pagamentos, agendamentos, usos e histórico de renovação não são alterados. Ciclos cancelados, encerrados, sem saldo e com impedimentos não são reativados automaticamente. Após aplicar, execute a simulação de novo; os registros restantes precisam de revisão manual. Confirme também os indicadores e tente agendar um serviço de um ciclo recuperado antes de liberar as gravações.
 
 ## Recuperação
 

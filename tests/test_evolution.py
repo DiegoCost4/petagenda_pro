@@ -1,4 +1,5 @@
 from datetime import date, timedelta
+from calendar import monthrange
 from decimal import Decimal
 import unittest
 from unittest.mock import patch
@@ -10,7 +11,8 @@ from app import create_app, ensure_schema
 from app.extensions import db
 from app.models import (User, Tutor, Pet, Servico, Pacote, PacoteCliente,
                         RenovacaoPacote, Hospedagem, HotelConfig, Agendamento, UsoPacote)
-from app.package_cycles import decidir, pendencias, proximo_aniversario
+from app.package_cycles import decidir, pendencias, vencimento
+from scripts.corrigir_validade import audit_models, audit_rows, apply_rows
 from app.routes.hotel import calcular
 from app.routes.dashboard import db_total_recebido
 
@@ -55,20 +57,20 @@ class EvolutionTests(unittest.TestCase):
         payload.update(changes)
         return payload
 
-    def test_month_end_anchor_and_non_cumulative_approval(self):
+    def test_30_day_renewal_and_non_cumulative_approval(self):
         start = date(2027, 1, 31)
-        self.assertEqual(proximo_aniversario(start), date(2027, 2, 28))
-        previous = self.cycle(start, date(2027, 2, 27))
-        self.assertIn(previous, pendencias(date(2027, 3, 1)))
-        next_cycle = decidir(previous.id, self.user.id, 'Aprovada', hoje=date(2027, 2, 28))
-        self.assertEqual((next_cycle.data_inicio, next_cycle.data_fim), (date(2027, 2, 28), date(2027, 3, 30)))
+        self.assertEqual(vencimento(start), date(2027, 3, 2))
+        previous = self.cycle(start, date(2027, 3, 2))
+        self.assertIn(previous, pendencias(date(2027, 3, 3)))
+        next_cycle = decidir(previous.id, self.user.id, 'Aprovada', hoje=date(2027, 3, 3))
+        self.assertEqual((next_cycle.data_inicio, next_cycle.data_fim), (date(2027, 3, 3), date(2027, 4, 2)))
         self.assertEqual(next_cycle.saldo, 4)
         self.assertEqual(previous.creditos_expirados, 4)
         self.assertEqual(previous.status, 'Encerrado')
         self.assertEqual(next_cycle.contrato_id, previous.id)
         self.assertEqual(RenovacaoPacote.query.count(), 1)
         with self.assertRaises(ValueError):
-            decidir(previous.id, self.user.id, 'Aprovada', hoje=date(2027, 2, 28))
+            decidir(previous.id, self.user.id, 'Aprovada', hoje=date(2027, 3, 3))
 
     def test_refusal_and_early_renewal(self):
         today = date.today()
@@ -77,10 +79,24 @@ class EvolutionTests(unittest.TestCase):
         self.assertEqual(PacoteCliente.query.count(), 1)
         self.assertEqual(previous.status, 'Encerrado')
         active = self.cycle(today - timedelta(days=3), today + timedelta(days=26))
+        future = Agendamento(tutor=self.tutor, pet=self.pet, servico=self.service,
+                             data=today + timedelta(days=7), hora_inicio='09:00',
+                             hora_fim='10:00', valor=0)
+        db.session.add(future)
+        db.session.flush()
+        db.session.add(UsoPacote(pacote_cliente=active, agendamento=future,
+                                 data_consumo=future.data, quantidade=1))
+        db.session.commit()
         renewed = decidir(active.id, self.user.id, 'Aprovada', antecipada=True, hoje=today)
-        self.assertEqual(renewed.data_inicio, today)
+        self.assertEqual(renewed.data_inicio, active.data_fim + timedelta(days=1))
+        self.assertEqual(renewed.data_fim, vencimento(renewed.data_inicio))
         self.assertEqual(renewed.tipo_renovacao, 'Antecipada')
         self.assertEqual(active.data_fim, today + timedelta(days=26))
+        self.assertEqual(active.status, 'Ativo')
+        self.assertEqual(active.saldo, 3)
+        self.assertEqual(future.pacote_uso.pacote_cliente_id, active.id)
+        self.assertTrue(active.pode_consumir(self.service.id, today))
+        self.assertFalse(renewed.pode_consumir(self.service.id, today))
         self.assertNotIn(active, pendencias(today + timedelta(days=27)))
 
     def test_package_booking_prefill_and_expired_credit(self):
@@ -94,7 +110,7 @@ class EvolutionTests(unittest.TestCase):
         self.assertIn(f'value="{self.service.id}"', html)
         self.assertIn('const pacoteAtualId = %d' % item.id, html)
         decidir(item.id, self.user.id, 'Aprovada', antecipada=True, hoje=today)
-        self.assertFalse(item.pode_consumir(self.service.id, today))
+        self.assertTrue(item.pode_consumir(self.service.id, today))
 
     def test_cancellation_does_not_reactivate_expired_credit(self):
         today = date.today()
@@ -107,12 +123,12 @@ class EvolutionTests(unittest.TestCase):
         db.session.commit()
         self.assertEqual(cycle.saldo, 3)
         decidir(cycle.id, self.user.id, 'Aprovada', antecipada=True, hoje=today)
-        self.assertEqual(cycle.creditos_expirados, 3)
+        self.assertEqual(cycle.creditos_expirados, 0)
         self.client.post(f'/agenda/{booking.id}/status', data={'status': 'Cancelado'})
-        self.assertEqual(cycle.creditos_expirados, 4)
-        self.assertEqual(cycle.saldo_utilizavel, 0)
+        self.assertEqual(cycle.creditos_expirados, 0)
+        self.assertEqual(cycle.saldo_utilizavel, 4)
         self.client.post(f'/agenda/{booking.id}/status', data={'status': 'Confirmado'})
-        self.assertEqual(booking.status, 'Cancelado')
+        self.assertEqual(booking.status, 'Confirmado')
 
     def test_renewal_panel_and_first_monthly_contract(self):
         today = date.today()
@@ -126,7 +142,96 @@ class EvolutionTests(unittest.TestCase):
         })
         self.assertEqual(response.status_code, 302)
         created = PacoteCliente.query.filter(PacoteCliente.id != old.id).one()
-        self.assertEqual(created.data_fim, date(2027, 2, 27))
+        self.assertEqual(created.data_fim, date(2027, 3, 2))
+
+    def test_validity_across_months_years_and_leap_years(self):
+        for year in (2027, 2028):
+            for month in range(1, 13):
+                for day in range(1, monthrange(year, month)[1] + 1):
+                    with self.subTest(year=year, month=month, day=day):
+                        start = date(year, month, day)
+                        self.assertEqual((vencimento(start) - start).days, 30)
+        self.assertEqual(vencimento(date(2028, 2, 28)), date(2028, 3, 29))
+        self.assertEqual(vencimento(date(2028, 12, 31)), date(2029, 1, 30))
+        self.assertEqual(vencimento(date(2026, 12, 3)), date(2027, 1, 2))
+
+    def test_weekly_and_fortnightly_bookings_and_expiry_boundary(self):
+        today = date.today()
+        for gap in (7, 15):
+            with self.subTest(gap=gap):
+                cycle = self.cycle(today, vencimento(today))
+                cycle.quantidade_total = 2
+                self.assertTrue(cycle.pode_consumir(self.service.id, today))
+                first = Agendamento(tutor=self.tutor, pet=self.pet, servico=self.service,
+                                    data=today, hora_inicio='09:00', hora_fim='10:00', valor=0)
+                db.session.add(first)
+                db.session.flush()
+                db.session.add(UsoPacote(pacote_cliente=cycle, agendamento=first,
+                                         data_consumo=today, quantidade=1))
+                db.session.commit()
+                self.assertTrue(cycle.pode_consumir(self.service.id, today + timedelta(days=gap)))
+                self.assertTrue(cycle.pode_consumir(self.service.id, cycle.data_fim))
+                self.assertFalse(cycle.pode_consumir(self.service.id, cycle.data_fim + timedelta(days=1)))
+
+    def test_audit_and_repair_preserve_payment_and_use(self):
+        today = date.today()
+        cycle = self.cycle(today - timedelta(days=20), today - timedelta(days=5))
+        cycle.pago = True
+        cycle.forma_pagamento = 'Pix'
+        cycle.data_pagamento = today - timedelta(days=19)
+        booking = Agendamento(tutor=self.tutor, pet=self.pet, servico=self.service,
+                              data=today - timedelta(days=10), hora_inicio='09:00',
+                              hora_fim='10:00', valor=0)
+        db.session.add(booking)
+        db.session.flush()
+        db.session.add(UsoPacote(pacote_cliente=cycle, agendamento=booking,
+                                 data_consumo=booking.data, quantidade=1))
+        db.session.commit()
+        row = next(row for row in audit_rows(today) if row['id'] == cycle.id)
+        self.assertEqual(row['validade_atual_dias'], 15)
+        self.assertEqual(row['status_operacional'], 'Vencido')
+        self.assertEqual(row['status_operacional_apos'], 'Ativo')
+        apply_rows([row])
+        self.assertEqual(cycle.data_fim, today + timedelta(days=10))
+        self.assertEqual(cycle.status_operacional, 'Ativo')
+        self.assertEqual((cycle.pago, cycle.forma_pagamento, cycle.consumidos, cycle.saldo),
+                         (True, 'Pix', 1, 3))
+        self.assertEqual(booking.pacote_uso.pacote_cliente_id, cycle.id)
+
+    def test_repair_updates_legacy_model_without_reopening_closed_cycle(self):
+        today = date.today()
+        self.model.validade_dias = 15
+        cycle = self.cycle(today - timedelta(days=10), today + timedelta(days=5))
+        cycle.status = 'Encerrado'
+        cycle.encerrado_em = today
+        db.session.commit()
+        models = audit_models()
+        self.assertEqual(models[0]['validade_atual_dias'], 15)
+        rows = audit_rows(today)
+        self.assertEqual(rows[0]['status_operacional_apos'], 'Encerrado')
+        apply_rows(rows, models)
+        self.assertEqual(self.model.validade_dias, 30)
+        self.assertEqual(cycle.data_fim, vencimento(cycle.data_inicio))
+        self.assertEqual(cycle.status, 'Encerrado')
+        self.assertEqual(cycle.encerrado_em, today)
+
+    def test_edit_expired_and_closed_cycles_recalculates_date(self):
+        today = date.today()
+        cycle = self.cycle(today - timedelta(days=20), today - timedelta(days=5))
+        payload = {'tutor_id': str(self.tutor.id), 'pet_id': str(self.pet.id),
+                   'pacote_id': str(self.model.id), 'data_inicio': (cycle.data_inicio + timedelta(days=1)).isoformat(),
+                   'data_fim': (today + timedelta(days=300)).isoformat(),
+                   'quantidade_total': '4', 'valor': '180', 'status': 'Ativo'}
+        self.assertEqual(self.client.post(f'/pacotes/cliente/{cycle.id}/editar', data=payload).status_code, 302)
+        self.assertEqual(cycle.data_fim, today + timedelta(days=11))
+        self.assertTrue(cycle.pode_consumir(self.service.id, today))
+        cycle.status = 'Encerrado'
+        cycle.encerrado_em = today
+        db.session.commit()
+        payload['status'] = 'Encerrado'
+        self.assertEqual(self.client.post(f'/pacotes/cliente/{cycle.id}/editar', data=payload).status_code, 302)
+        self.assertEqual(cycle.status, 'Encerrado')
+        self.assertFalse(cycle.pode_consumir(self.service.id, today))
 
     def test_hotel_calculation_and_validation(self):
         self.assertEqual(calcular(date(2030, 1, 10), date(2030, 1, 15), Decimal('80'), 2, Decimal('10')),

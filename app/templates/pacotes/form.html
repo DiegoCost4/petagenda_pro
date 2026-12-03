@@ -31,9 +31,8 @@
         <input class="form-control" type="number" min="1" step="1" name="quantidade_atendimentos" value="{{ pacote.quantidade_atendimentos if pacote else 4 }}" required>
       </div>
       <div class="col-md-4">
-        <label class="form-label">Validade legada em dias *</label>
-        <input class="form-control" type="number" min="1" step="1" name="validade_dias" value="{{ pacote.validade_dias if pacote else 30 }}" required>
-        <div class="form-text">Novos vínculos recorrentes usam ciclos mensais; este campo é mantido para compatibilidade.</div>
+        <label class="form-label">Validade</label>
+        <input class="form-control" value="{{ pacote_validade_dias }} dias corridos" readonly>
       </div>
       {% if pacote %}
       <div class="col-md-4 d-flex align-items-end">

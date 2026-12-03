@@ -6,7 +6,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy import or_
 from app.extensions import db
 from app.models import Pacote, PacoteCliente, Tutor, Pet, Servico, UsoPacote, Agendamento, RenovacaoPacote
-from app.package_cycles import decidir, pendencias, proximo_aniversario
+from app.package_cycles import VALIDADE_DIAS, decidir, pendencias, vencimento
 from app.utils import FORMAS_PAGAMENTO, STATUS_PACOTE_CLIENTE
 
 bp = Blueprint("pacotes", __name__, url_prefix="/pacotes")
@@ -103,7 +103,7 @@ def novo():
             servico_id=request.form.get("servico_id", type=int),
             nome=request.form.get("nome", "").strip(),
             quantidade_atendimentos=request.form.get("quantidade_atendimentos", type=int),
-            validade_dias=request.form.get("validade_dias", type=int) or 30,
+            validade_dias=VALIDADE_DIAS,
             valor=parse_decimal(request.form.get("valor")),
             observacoes=request.form.get("observacoes", "").strip() or None,
             ativo=True,
@@ -134,7 +134,7 @@ def editar(pacote_id):
         pacote.servico_id = request.form.get("servico_id", type=int)
         pacote.nome = request.form.get("nome", "").strip()
         pacote.quantidade_atendimentos = request.form.get("quantidade_atendimentos", type=int)
-        pacote.validade_dias = request.form.get("validade_dias", type=int) or 30
+        pacote.validade_dias = VALIDADE_DIAS
         pacote.valor = parse_decimal(request.form.get("valor"))
         pacote.observacoes = request.form.get("observacoes", "").strip() or None
         pacote.ativo = bool(request.form.get("ativo"))
@@ -222,7 +222,7 @@ def cliente_detalhe(pacote_cliente_id):
     root_id = pacote_cliente.contrato_id or pacote_cliente.id
     ciclos = PacoteCliente.query.filter(or_(PacoteCliente.id == root_id, PacoteCliente.contrato_id == root_id)).order_by(PacoteCliente.data_inicio.desc(), PacoteCliente.id.desc()).all()
     hoje = date.today()
-    return render_template("pacotes/cliente_detalhe.html", pacote_cliente=pacote_cliente, usos=usos, ciclos=ciclos, hoje=hoje, novo_fim=proximo_aniversario(hoje) - timedelta(days=1))
+    return render_template("pacotes/cliente_detalhe.html", pacote_cliente=pacote_cliente, usos=usos, ciclos=ciclos, hoje=hoje, novo_inicio=pacote_cliente.data_fim + timedelta(days=1), novo_fim=vencimento(pacote_cliente.data_fim + timedelta(days=1)))
 
 
 @bp.route("/renovacoes")
@@ -266,13 +266,9 @@ def renovar(pacote_cliente_id):
 def cliente_editar(pacote_cliente_id):
     pacote_cliente = db.get_or_404(PacoteCliente, pacote_cliente_id)
     if request.method == "POST":
-        if pacote_cliente.proximo_ciclo or pacote_cliente.status == "Encerrado":
-            flash("Ciclos históricos encerrados não podem ser editados.", "warning")
-            return redirect(url_for("pacotes.cliente_detalhe", pacote_cliente_id=pacote_cliente.id))
         pacote, tutor, pet, error = validate_cliente_form(allow_inactive_id=pacote_cliente.pacote_id)
         if error:
             flash(error, "warning")
-            pacote_cliente = build_cliente_from_request(pacote_cliente)
             return render_template("pacotes/cliente_form.html", **cliente_form_context(pacote_cliente))
 
         tem_usos = bool(pacote_cliente.usos)
@@ -282,15 +278,28 @@ def cliente_editar(pacote_cliente_id):
             or pacote_cliente.tutor_id != tutor.id
             or pacote_cliente.pet_id != pet.id
         )
-        if (tem_usos or pacote_cliente.ciclo_anterior_id) and identidade_alterada:
-            flash("Pacotes com uso já registrado não podem trocar modelo, tutor ou pet.", "warning")
+        if (tem_usos or pacote_cliente.ciclo_anterior_id or pacote_cliente.proximo_ciclo) and identidade_alterada:
+            flash("Pacotes com histórico de uso ou renovação não podem trocar modelo, tutor ou pet.", "warning")
             return render_template("pacotes/cliente_form.html", **cliente_form_context(pacote_cliente))
 
         consumidos = pacote_cliente.usos_consumidos()
         old_status = pacote_cliente.status
+        old_encerrado_em = pacote_cliente.encerrado_em
         atualizado = build_cliente_from_request(pacote_cliente, pacote)
-        if (tem_usos or pacote_cliente.ciclo_anterior_id or datas_originais[1] < date.today()) and (atualizado.data_inicio, atualizado.data_fim, atualizado.quantidade_total) != datas_originais:
-            flash("Datas e créditos de ciclos com histórico ou vencidos não podem ser alterados.", "warning")
+        if (tem_usos or pacote_cliente.ciclo_anterior_id or pacote_cliente.proximo_ciclo) and atualizado.quantidade_total != datas_originais[2]:
+            flash("A quantidade de ciclos com histórico de uso ou renovação não pode ser alterada.", "warning")
+            db.session.rollback()
+            return render_template("pacotes/cliente_form.html", **cliente_form_context(pacote_cliente))
+        if any(uso.agendamento and uso.agendamento.is_ativo and not atualizado.data_inicio <= uso.agendamento.data <= atualizado.data_fim for uso in pacote_cliente.usos):
+            flash("A nova validade precisa cobrir os agendamentos ativos vinculados ao ciclo.", "warning")
+            db.session.rollback()
+            return render_template("pacotes/cliente_form.html", **cliente_form_context(pacote_cliente))
+        if pacote_cliente.ciclo_anterior and atualizado.data_inicio <= pacote_cliente.ciclo_anterior.data_fim:
+            flash("O início não pode sobrepor o ciclo anterior.", "warning")
+            db.session.rollback()
+            return render_template("pacotes/cliente_form.html", **cliente_form_context(pacote_cliente))
+        if pacote_cliente.proximo_ciclo and atualizado.data_fim >= pacote_cliente.proximo_ciclo.data_inicio:
+            flash("A validade não pode sobrepor o próximo ciclo.", "warning")
             db.session.rollback()
             return render_template("pacotes/cliente_form.html", **cliente_form_context(pacote_cliente))
         if atualizado.valor < 0 or atualizado.quantidade_total <= 0:
@@ -302,9 +311,18 @@ def cliente_editar(pacote_cliente_id):
         if atualizado.quantidade_total < consumidos:
             flash("A quantidade não pode ficar menor que os usos já consumidos.", "warning")
             return render_template("pacotes/cliente_form.html", **cliente_form_context(pacote_cliente))
+        if pacote_cliente.proximo_ciclo and atualizado.status == "Ativo" and old_status != "Ativo":
+            flash("Um ciclo encerrado com renovação registrada não pode ser reativado.", "warning")
+            db.session.rollback()
+            return render_template("pacotes/cliente_form.html", **cliente_form_context(pacote_cliente))
         if old_status == "Ativo" and atualizado.status != "Ativo":
             atualizado.encerrado_em = date.today()
             atualizado.creditos_expirados = atualizado.saldo
+        elif old_status != "Ativo" and atualizado.status == "Ativo":
+            atualizado.encerrado_em = None
+            atualizado.creditos_expirados = 0
+        else:
+            atualizado.encerrado_em = old_encerrado_em
         db.session.commit()
         flash("Pacote do cliente atualizado.", "success")
         return redirect(url_for("pacotes.cliente_detalhe", pacote_cliente_id=pacote_cliente.id))
@@ -349,15 +367,15 @@ def validate_cliente_form(allow_inactive_id=None):
         return pacote, tutor, pet, "Selecione um tutor ativo."
     if not pet or not pet.ativo or pet.tutor_id != tutor.id:
         return pacote, tutor, pet, "Selecione um pet válido para o tutor informado."
+    if not parse_date(request.form.get("data_inicio")):
+        return pacote, tutor, pet, "Informe uma data inicial válida."
     return pacote, tutor, pet, None
 
 
 def build_cliente_from_request(pacote_cliente, pacote=None):
     pacote = pacote or db.session.get(Pacote, request.form.get("pacote_id", type=int))
     data_inicio = parse_date(request.form.get("data_inicio"), date.today())
-    data_fim = parse_date(request.form.get("data_fim"))
-    if not pacote_cliente.id:
-        data_fim = proximo_aniversario(data_inicio) - timedelta(days=1)
+    data_fim = vencimento(data_inicio)
 
     pacote_cliente.pacote_id = request.form.get("pacote_id", type=int)
     pacote_cliente.tutor_id = request.form.get("tutor_id", type=int)
@@ -365,7 +383,7 @@ def build_cliente_from_request(pacote_cliente, pacote=None):
     pacote_cliente.data_inicio = data_inicio
     if not pacote_cliente.id:
         pacote_cliente.dia_ancora = data_inicio.day
-    pacote_cliente.data_fim = data_fim or data_inicio
+    pacote_cliente.data_fim = data_fim
     pacote_cliente.quantidade_total = (
         request.form.get("quantidade_total", type=int)
         or (pacote.quantidade_atendimentos if pacote else 0)
