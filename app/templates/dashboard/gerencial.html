@@ -1,0 +1,409 @@
+{% extends 'base.html' %}
+{% from 'components/ui.html' import empty_state, validity, status_pill %}
+{% block title %}Dashboard · PetAgenda Pro{% endblock %}
+{% block topbar_title %}Dashboard{% endblock %}
+
+{% macro delta(atual, anterior, inverso=False) -%}
+  {%- set v = variacao(atual, anterior) -%}
+  {%- if v is none -%}
+    <span class="delta delta-flat" title="Sem base no período anterior">sem base</span>
+  {%- else -%}
+    {%- set bom = (v > 0) != inverso -%}
+    <span class="delta {{ 'delta-flat' if v == 0 else ('delta-up' if bom else 'delta-down') }}" title="Período anterior: {{ anterior }}">
+      <i class="bi bi-arrow-{{ 'up' if v > 0 else ('down' if v < 0 else 'right') }}-short" aria-hidden="true"></i>{{ ('%+.1f' % v)|replace('.', ',') }}%
+    </span>
+  {%- endif -%}
+{%- endmacro %}
+
+{% macro delta_pp(atual, anterior, inverso=False) -%}
+  {%- if atual is none or anterior is none -%}
+    <span class="delta delta-flat">sem base</span>
+  {%- else -%}
+    {%- set v = (atual - anterior)|round(1) -%}
+    {%- set bom = (v > 0) != inverso -%}
+    <span class="delta {{ 'delta-flat' if v == 0 else ('delta-up' if bom else 'delta-down') }}" title="Período anterior: {{ anterior }}%">
+      <i class="bi bi-arrow-{{ 'up' if v > 0 else ('down' if v < 0 else 'right') }}-short" aria-hidden="true"></i>{{ ('%+.1f' % v)|replace('.', ',') }} p.p.
+    </span>
+  {%- endif -%}
+{%- endmacro %}
+
+{% macro money(v) %}<span class="sensitive-value">{{ v|brl }}</span>{% endmacro %}
+{% macro pct(v) %}{{ ('%.1f' % v)|replace('.', ',') ~ '%' if v is not none else '—' }}{% endmacro %}
+
+{% macro kpi_box(label, icon, value, foot='', attention=False, href=None) -%}
+{%- set tag = 'a' if href else 'div' -%}
+<{{ tag }} class="kpi {{ 'is-attention' if attention }}" {% if href %}href="{{ href }}"{% endif %}>
+  <span class="kpi-label"><i class="bi {{ icon }}" aria-hidden="true"></i>{{ label }}</span>
+  <span class="kpi-value">{{ value }}</span>
+  {% if foot %}<span class="kpi-foot">{{ foot }}</span>{% endif %}
+</{{ tag }}>
+{%- endmacro %}
+
+{% macro hbars(items, valor_attr, label_attr='nome', moeda=False, sufixo=None) -%}
+{%- set maximo = items|map(attribute=valor_attr)|max if items else 0 -%}
+<div class="hbar-list">
+  {% for it in items %}
+  {%- set v = it[valor_attr] -%}
+  <div class="hbar">
+    <span class="hbar-label">{{ it[label_attr] }}</span>
+    <span class="hbar-value">{% if moeda %}{{ money(v) }}{% else %}{{ v }}{% endif %}{% if sufixo %}<small>{{ it[sufixo] }}</small>{% endif %}</span>
+    <div class="hbar-track"><div class="hbar-fill" style="width:{{ ((v / maximo * 100) if maximo else 0)|round(1) }}%"></div></div>
+  </div>
+  {% endfor %}
+</div>
+{%- endmacro %}
+
+{% macro alerta(a) -%}
+<div class="alert-item">
+  <span class="ai-icon ai-{{ a.nivel }}"><i class="bi {{ a.icone }}" aria-hidden="true"></i></span>
+  <div class="min-w-0">
+    <div class="ai-title">{{ a.titulo }}</div>
+    <div class="ai-text">{{ a.texto }}{% if a.valor %} · <strong>{{ money(a.valor) }}</strong>{% endif %}</div>
+    {% if a.clientes %}
+    <div class="ai-links">
+      {% for c in a.clientes %}
+      <span class="ai-link-group">
+        <a class="chip chip-sm" href="{{ url_for('tutores.detalhe', tutor_id=c.tutor.id) }}">{{ c.tutor.nome }} · {{ c.dias }} dias</a>
+        <a class="chip chip-sm chip-icon" href="{{ c.tutor.whatsapp_link }}" target="_blank" rel="noopener" aria-label="WhatsApp de {{ c.tutor.nome }}"><i class="bi bi-whatsapp"></i></a>
+      </span>
+      {% endfor %}
+    </div>
+    {% endif %}
+    {% if a.pacotes %}
+    <div class="ai-links">
+      {% for pc in a.pacotes %}
+      <a class="chip chip-sm" href="{{ url_for('pacotes.cliente_detalhe', pacote_cliente_id=pc.id) }}">{{ pc.pet.nome }} · vence {{ pc.data_fim.strftime('%d/%m') }} · {{ pc.saldo_utilizavel }} crédito(s)</a>
+      {% endfor %}
+    </div>
+    {% endif %}
+    {% if a.dias %}
+    <div class="ai-links">
+      {% for d in a.dias %}
+      <a class="chip chip-sm" href="{{ url_for('agenda.index', data=d.data.isoformat()) }}">{{ DIAS_CURTOS[d.data.weekday()] }} {{ d.data.strftime('%d/%m') }} · {{ d.pct }}%</a>
+      {% endfor %}
+    </div>
+    {% endif %}
+  </div>
+  {% if a.link %}<a class="btn btn-light btn-sm" href="{{ url_for(a.link[0], **a.link[1]) }}">{{ a.link_rotulo }}</a>{% endif %}
+</div>
+{%- endmacro %}
+
+{% block content %}
+{% set qs = {'periodo': periodo.chave, 'inicio': periodo.inicio.isoformat(), 'fim': periodo.fim.isoformat()} if periodo.chave == 'personalizado' else {'periodo': periodo.chave} %}
+<div class="page-head">
+  <div>
+    <h1 class="page-title">Dashboard</h1>
+    <p class="lead-text">
+      {{ periodo.rotulo }} · {{ periodo.inicio.strftime('%d/%m/%Y') }}{% if periodo.fim != periodo.inicio %} a {{ periodo.fim.strftime('%d/%m/%Y') }}{% endif %}
+      <span class="period-label">· comparado a {{ anterior.inicio.strftime('%d/%m/%Y') }}{% if anterior.fim != anterior.inicio %} a {{ anterior.fim.strftime('%d/%m/%Y') }}{% endif %}</span>
+    </p>
+  </div>
+</div>
+
+<div class="dash-toolbar">
+  <div class="chip-row" role="navigation" aria-label="Período">
+    {% for chave, rotulo in presets if chave != 'personalizado' %}
+      <a class="chip {{ 'active' if periodo.chave == chave }}" href="{{ url_for('gerencial.index', aba=aba, periodo=chave) }}">{{ rotulo }}</a>
+    {% endfor %}
+  </div>
+  <form class="dash-custom" method="get" action="{{ url_for('gerencial.index') }}">
+    <input type="hidden" name="aba" value="{{ aba }}">
+    <input type="hidden" name="periodo" value="personalizado">
+    <label class="visually-hidden" for="dIni">De</label>
+    <input id="dIni" class="form-control date-picker" type="date" name="inicio" value="{{ periodo.inicio.isoformat() }}" max="{{ (hoje.replace(year=hoje.year + 1)).isoformat() }}">
+    <span class="subtle">a</span>
+    <label class="visually-hidden" for="dFim">Até</label>
+    <input id="dFim" class="form-control date-picker" type="date" name="fim" value="{{ periodo.fim.isoformat() }}">
+    <button class="btn {{ 'btn-dark' if periodo.chave == 'personalizado' else 'btn-light' }}" type="submit">Aplicar</button>
+  </form>
+</div>
+
+<nav class="dash-tabs" aria-label="Seções do dashboard">
+  {% for chave, rotulo, icone in abas %}
+  <a class="{{ 'active' if aba == chave }}" href="{{ url_for('gerencial.index', aba=chave, **qs) }}" {% if aba == chave %}aria-current="page"{% endif %}><i class="bi {{ icone }}" aria-hidden="true"></i>{{ rotulo }}</a>
+  {% endfor %}
+</nav>
+
+{# ================================================================ VISÃO GERAL #}
+{% if aba == 'visao' %}
+<div class="kpi-grid">
+  {{ kpi_box('Faturamento', 'bi-receipt', money(fin.competencia), delta(fin.competencia, fin_ant.competencia) ~ ' vs anterior') }}
+  {{ kpi_box('Recebido', 'bi-check2-circle', money(fin.recebido), delta(fin.recebido, fin_ant.recebido) ~ ' vs anterior') }}
+  {{ kpi_box('A receber do período', 'bi-hourglass-split', money(fin.a_receber), 'Itens do período ainda sem pagamento', attention=fin.a_receber > 0, href=url_for('gerencial.index', aba='financeiro', **qs)) }}
+  {{ kpi_box('Ticket médio', 'bi-tag', money(fin.ticket_medio), delta(fin.ticket_medio, fin_ant.ticket_medio) ~ ' · por atendimento cobrado') }}
+</div>
+<div class="kpi-grid">
+  {{ kpi_box('Atendimentos', 'bi-calendar2-check', at.ativos, delta(at.ativos, at_ant.ativos) ~ ' · ' ~ at.realizados ~ ' realizados', href=url_for('gerencial.index', aba='atendimentos', **qs)) }}
+  {{ kpi_box('Ocupação da agenda', 'bi-speedometer2', pct(at.ocupacao.pct), delta_pp(at.ocupacao.pct, at_ant.ocupacao.pct) ~ ' · ' ~ at.ocupacao.dias_abertos ~ ' dias abertos') }}
+  {{ kpi_box('Clientes atendidos', 'bi-people', cli.atendidos, cli.novos ~ ' novo(s) · ' ~ cli.recorrentes ~ ' recorrente(s)', href=url_for('gerencial.index', aba='clientes', **qs)) }}
+  {{ kpi_box('Cancelamentos e faltas', 'bi-x-circle', pct(at.taxa_cancelamento), delta_pp(at.taxa_cancelamento, at_ant.taxa_cancelamento, inverso=True) ~ ' · ' ~ (at.cancelados + at.faltas) ~ ' no período') }}
+</div>
+
+<div class="dash-grid cols-3-1 mb-4">
+  <section class="panel">
+    <div class="panel-head"><h2 class="section-title">Faturamento x recebido</h2><span class="hint">por {{ {'dia': 'dia', 'semana': 'semana', 'mes': 'mês'}[evolucao.granularidade] }}</span></div>
+    <div class="chart" data-chart="chEvoFin" aria-label="Faturamento por competência e valor recebido ao longo do período"></div>
+    <script type="application/json" id="chEvoFin">{{ evolucao|tojson }}</script>
+    <p class="definition mb-0">Faturamento = atendimentos ativos + pacotes vendidos + hospedagens, pela data do serviço/venda. Recebido = pagamentos pela data em que entraram.</p>
+  </section>
+  <section class="panel">
+    <div class="panel-head"><h2 class="section-title">Origem do faturamento</h2></div>
+    {{ hbars(fin.origem, 'competencia', moeda=True) }}
+    <p class="definition mb-0">Pacote entra uma única vez, na venda. Atendimento coberto por pacote só soma o valor extra cobrado.</p>
+    <dl class="kv mt-3 mb-0">
+      <dt>Via pacote</dt><dd>{{ at.com_pacote }} atendimento(s)</dd>
+      <dt>Avulsos</dt><dd>{{ at.avulsos }} atendimento(s)</dd>
+    </dl>
+  </section>
+</div>
+
+<div class="dash-grid cols-3-1">
+  <section class="panel">
+    <div class="panel-head"><h2 class="section-title">Oportunidades e alertas</h2><span class="hint">situação de hoje</span></div>
+    {% if alertas %}
+      <div class="alert-list">{% for a in alertas %}{{ alerta(a) }}{% endfor %}</div>
+    {% else %}
+      {{ empty_state('bi-check2-all', 'Nada pendente', 'Nenhum alerta para agora.') }}
+    {% endif %}
+  </section>
+  <section class="panel">
+    <div class="panel-head"><h2 class="section-title">Serviços mais realizados</h2>
+      <a class="hint" href="{{ url_for('gerencial.index', aba='atendimentos', **qs) }}">Ver todos</a></div>
+    {% if servicos %}{{ hbars(servicos, 'qtd') }}{% else %}<p class="subtle mb-0">Sem atendimentos no período.</p>{% endif %}
+  </section>
+</div>
+
+{# ================================================================ FINANCEIRO #}
+{% elif aba == 'financeiro' %}
+<div class="kpi-grid">
+  {{ kpi_box('Faturamento (competência)', 'bi-receipt', money(fin.competencia), delta(fin.competencia, fin_ant.competencia) ~ ' vs anterior') }}
+  {{ kpi_box('Recebido', 'bi-check2-circle', money(fin.recebido), delta(fin.recebido, fin_ant.recebido) ~ ' vs anterior') }}
+  {{ kpi_box('A receber do período', 'bi-hourglass-split', money(fin.a_receber), 'Itens do período sem pagamento', attention=fin.a_receber > 0) }}
+  {{ kpi_box('Ticket médio', 'bi-tag', money(fin.ticket_medio), delta(fin.ticket_medio, fin_ant.ticket_medio) ~ ' · ' ~ fin.atendimentos_cobrados ~ ' cobrados') }}
+</div>
+
+<div class="dash-grid cols-3-1 mb-4">
+  <section class="panel">
+    <div class="panel-head"><h2 class="section-title">Faturamento x recebido</h2><span class="hint">por {{ {'dia': 'dia', 'semana': 'semana', 'mes': 'mês'}[evolucao.granularidade] }}</span></div>
+    <div class="chart" data-chart="chEvoFin" aria-label="Faturamento por competência e valor recebido ao longo do período"></div>
+    <script type="application/json" id="chEvoFin">{{ evolucao|tojson }}</script>
+  </section>
+  <section class="panel">
+    <div class="panel-head"><h2 class="section-title">Formas de pagamento</h2><span class="hint">sobre o recebido</span></div>
+    {% if formas %}{{ hbars(formas, 'valor', moeda=True) }}
+    <p class="definition mb-0">{% for f in formas %}{{ f.nome }} {{ pct(f.pct) }}{{ ' · ' if not loop.last }}{% endfor %}</p>
+    {% else %}<p class="subtle mb-0">Nenhum pagamento registrado no período.</p>{% endif %}
+  </section>
+</div>
+
+<div class="dash-grid cols-2">
+  <section class="panel">
+    <div class="panel-head"><h2 class="section-title">Composição por origem</h2></div>
+    <div class="grid-scroll">
+    <table class="mini-table">
+      <thead><tr><th>Origem</th><th class="num">Faturamento</th><th class="num">Recebido</th><th class="num">A receber</th><th class="num">Var.</th></tr></thead>
+      <tbody>
+        {% for o in fin.origem %}{% set oa = fin_ant.origem[loop.index0] %}
+        <tr><td>{{ o.nome }}<div class="subtle small">{{ o.qtd }} item(ns)</div></td><td class="num">{{ money(o.competencia) }}</td><td class="num">{{ money(o.recebido) }}</td><td class="num">{{ money(o.a_receber) }}</td><td class="num">{{ delta(o.competencia, oa.competencia) }}</td></tr>
+        {% endfor %}
+        <tr><td><strong>Total</strong></td><td class="num"><strong>{{ money(fin.competencia) }}</strong></td><td class="num"><strong>{{ money(fin.recebido) }}</strong></td><td class="num"><strong>{{ money(fin.a_receber) }}</strong></td><td class="num">{{ delta(fin.competencia, fin_ant.competencia) }}</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="definition mb-0">Recebido inclui pagamentos feitos no período por itens de outros períodos. “A receber” considera só os itens do período.</p>
+  </section>
+  <section class="panel">
+    <div class="panel-head"><h2 class="section-title">Crescimento mensal</h2><span class="hint">faturamento por competência</span></div>
+    <table class="mini-table">
+      <thead><tr><th>Mês</th><th class="num">Faturamento</th><th class="num">vs mês anterior</th></tr></thead>
+      <tbody>
+        {% for l in mensal.linhas|reverse %}
+        <tr><td>{{ l.mes }}{% if l.parcial %} <span class="subtle small">(até hoje)</span>{% endif %}</td><td class="num">{{ money(l.valor) }}</td>
+          <td class="num">{% if l.parcial %}<span class="subtle small">em andamento</span>{% elif l.variacao is none %}<span class="subtle">—</span>{% else %}<span class="delta {{ 'delta-up' if l.variacao > 0 else ('delta-down' if l.variacao < 0 else 'delta-flat') }}">{{ ('%+.1f' % l.variacao)|replace('.', ',') }}%</span>{% endif %}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    <p class="definition mb-0">O mês atual é parcial; compare-o com cautela. Lucro e margem não são exibidos porque o sistema não registra custos.</p>
+  </section>
+</div>
+
+{# ================================================================ ATENDIMENTOS #}
+{% elif aba == 'atendimentos' %}
+<div class="kpi-grid">
+  {{ kpi_box('Atendimentos ativos', 'bi-calendar2-check', at.ativos, delta(at.ativos, at_ant.ativos) ~ ' vs anterior') }}
+  {{ kpi_box('Realizados', 'bi-check2-all', at.realizados, 'Status Pronto ou Entregue') }}
+  {{ kpi_box('Ocupação da agenda', 'bi-speedometer2', pct(at.ocupacao.pct), delta_pp(at.ocupacao.pct, at_ant.ocupacao.pct)) }}
+  {{ kpi_box('Média por dia aberto', 'bi-bar-chart', (at.media_dia|string)|replace('.', ',') if at.media_dia is not none else '—', at.ocupacao.dias_abertos ~ ' dias abertos') }}
+</div>
+<div class="kpi-grid">
+  {{ kpi_box('Cancelamentos e faltas', 'bi-x-circle', pct(at.taxa_cancelamento), at.cancelados ~ ' cancelado(s) · ' ~ at.faltas ~ ' falta(s)', attention=(at.taxa_cancelamento or 0) >= 15) }}
+  {{ kpi_box('Pets atendidos', 'bi-heart', at.pets, 'Pets distintos no período') }}
+  {{ kpi_box('Via pacote', 'bi-ticket-perforated', at.com_pacote, at.avulsos ~ ' avulso(s)') }}
+  {{ kpi_box('Ainda por vir', 'bi-calendar-plus', at.futuros, 'Agendados após hoje no período') }}
+</div>
+
+<div class="dash-grid cols-3-1 mb-4">
+  <section class="panel">
+    <div class="panel-head"><h2 class="section-title">Evolução dos atendimentos</h2><span class="hint">por {{ {'dia': 'dia', 'semana': 'semana', 'mes': 'mês'}[evolucao.granularidade] }}</span></div>
+    <div class="chart" data-chart="chEvoAt" aria-label="Atendimentos ativos e cancelamentos ao longo do período"></div>
+    <script type="application/json" id="chEvoAt">{{ evolucao|tojson }}</script>
+  </section>
+  <section class="panel">
+    <div class="panel-head"><h2 class="section-title">Por status</h2></div>
+    {% if at.por_status %}
+    <table class="mini-table"><tbody>
+      {% for st, q in at.por_status %}<tr><td>{{ status_pill(st) }}</td><td class="num">{{ q }}</td></tr>{% endfor %}
+      {% if at.excluidos %}<tr><td class="subtle">Excluídos (fora dos cálculos)</td><td class="num subtle">{{ at.excluidos }}</td></tr>{% endif %}
+    </tbody></table>
+    {% else %}<p class="subtle mb-0">Sem atendimentos no período.</p>{% endif %}
+  </section>
+</div>
+
+<div class="dash-grid cols-2">
+  <section class="panel">
+    <div class="panel-head"><h2 class="section-title">Mapa de calor</h2><span class="hint">início do atendimento · dia x hora</span></div>
+    {% if heatmap.maximo %}
+    <div class="grid-scroll">
+    <div class="heatmap" data-heatmap style="grid-template-columns: 36px repeat({{ heatmap.horas|length }}, minmax(28px, 1fr));" role="table" aria-label="Atendimentos por dia da semana e hora">
+      <span></span>{% for h in heatmap.horas %}<span class="hm-head">{{ h }}h</span>{% endfor %}
+      {% for linha in heatmap.linhas %}
+        <span class="hm-row-label">{{ linha.dia }}</span>
+        {% for c in linha.celulas %}<span class="hm-cell l{{ c.nivel }}" tabindex="0" data-dia="{{ linha.dia }}" data-hora="{{ c.hora }}h" data-qtd="{{ c.qtd }}" aria-label="{{ linha.dia }} {{ c.hora }}h: {{ c.qtd }}">{{ c.qtd or '' }}</span>{% endfor %}
+      {% endfor %}
+    </div>
+    </div>
+    <div class="hm-scale" aria-hidden="true"><span>Menos</span>{% for n in range(1, 6) %}<span class="hm-cell l{{ n }}"></span>{% endfor %}<span>Mais</span></div>
+    {% if heatmap.picos %}<p class="definition mb-0">Picos: {% for x in heatmap.picos %}{{ x.dia }} {{ x.hora }}h ({{ x.qtd }}){{ ', ' if not loop.last }}{% endfor %}.</p>{% endif %}
+    {% else %}<p class="subtle mb-0">Sem atendimentos no período.</p>{% endif %}
+  </section>
+  <section class="panel">
+    <div class="panel-head"><h2 class="section-title">Serviços</h2><span class="hint">quantidade e receita rateada</span></div>
+    {% if servicos %}
+    <div class="grid-scroll">
+    <table class="mini-table">
+      <thead><tr><th>Serviço</th><th class="num">Qtd.</th><th class="num">Via pacote</th><th class="num">Receita</th></tr></thead>
+      <tbody>{% for s in servicos %}<tr><td>{{ s.nome }}</td><td class="num">{{ s.qtd }}</td><td class="num">{{ s.qtd_pacote or '—' }}</td><td class="num">{{ money(s.receita) }}</td></tr>{% endfor %}</tbody>
+    </table>
+    </div>
+    <p class="definition mb-0">O valor cobrado no atendimento é dividido entre os serviços cobrados proporcionalmente ao preço de cada um. O serviço coberto pelo pacote não recebe receita aqui (ela entrou na venda do pacote).</p>
+    {% else %}<p class="subtle mb-0">Sem atendimentos no período.</p>{% endif %}
+  </section>
+</div>
+
+{# ================================================================ CLIENTES #}
+{% elif aba == 'clientes' %}
+<div class="kpi-grid">
+  {{ kpi_box('Clientes atendidos', 'bi-people', cli.atendidos, delta(cli.atendidos, cli_ant.atendidos) ~ ' vs anterior') }}
+  {{ kpi_box('Novos clientes', 'bi-person-plus', cli.novos, delta(cli.novos, cli_ant.novos) ~ ' · 1º atendimento no período') }}
+  {{ kpi_box('Recorrentes', 'bi-arrow-repeat', cli.recorrentes, 'Já tinham sido atendidos antes') }}
+  {{ kpi_box('Taxa de retorno', 'bi-arrow-return-left', pct(cli.taxa_retorno), delta_pp(cli.taxa_retorno, cli_ant.taxa_retorno) ~ ' · ' ~ cli.atendidos_anterior ~ ' no período anterior') }}
+</div>
+<div class="kpi-grid kpi-3">
+  {{ kpi_box('Base ativa', 'bi-person-vcard', cli.base, 'Tutores marcados como ativos', href=url_for('tutores.index')) }}
+  {{ kpi_box('Intervalo entre visitas', 'bi-calendar-range', (cli.intervalo_mediana|string ~ ' dias') if cli.intervalo_mediana is not none else '—', ('média ' ~ (cli.intervalo_medio|string)|replace('.', ',') ~ ' dias · mediana por pet, 12 meses') if cli.intervalo_medio is not none else 'Sem visitas repetidas') }}
+  {{ kpi_box('Sem visita há 60+ dias', 'bi-person-dash', cli.sem_visita['60'] + cli.sem_visita['90'], 'Sem agendamento futuro', attention=(cli.sem_visita['60'] + cli.sem_visita['90']) > 0) }}
+</div>
+
+<div class="dash-grid cols-3-1 mb-4">
+  <section class="panel panel-flush">
+    <div class="panel-head"><h2 class="section-title">Clientes que mais faturaram</h2><span class="hint">no período</span></div>
+    {% if top %}
+    <div class="data-list">
+      {% for t in top %}
+      <a class="data-row" href="{{ url_for('tutores.detalhe', tutor_id=t.tutor.id) }}">
+        <div class="min-w-0"><div class="title">{{ loop.index }}. {{ t.tutor.nome }}</div><div class="meta">{{ t.visitas }} atendimento(s)</div></div>
+        <div class="end"><strong>{{ money(t.receita) }}</strong></div>
+      </a>
+      {% endfor %}
+    </div>
+    {% else %}<div class="panel">{{ empty_state('bi-people', 'Sem faturamento no período') }}</div>{% endif %}
+  </section>
+  <section class="panel">
+    <div class="panel-head"><h2 class="section-title">Tempo sem visita</h2><span class="hint">hoje</span></div>
+    {{ hbars([
+      {'nome': '30 a 59 dias', 'qtd': cli.sem_visita['30']},
+      {'nome': '60 a 89 dias', 'qtd': cli.sem_visita['60']},
+      {'nome': '90 dias ou mais', 'qtd': cli.sem_visita['90']},
+      {'nome': 'Nunca atendidos', 'qtd': cli.nunca_atendidos},
+    ], 'qtd') }}
+    <p class="definition mb-0">Tutores ativos sem agendamento futuro, pela data do último atendimento ativo.</p>
+  </section>
+</div>
+
+<section class="panel panel-flush">
+  <div class="panel-head"><h2 class="section-title">Para reativar</h2><span class="hint">{{ sem_visita.total }} cliente(s) sem visita há 60+ dias</span></div>
+  {% if sem_visita.itens %}
+  <div class="data-list">
+    {% for c in sem_visita.itens %}
+    <div class="data-row">
+      <a class="min-w-0 text-reset text-decoration-none" href="{{ url_for('tutores.detalhe', tutor_id=c.tutor.id) }}"><div class="title">{{ c.tutor.nome }}</div><div class="meta">Última visita {{ c.ultima.strftime('%d/%m/%Y') }} · há {{ c.dias }} dias</div></a>
+      <div class="d-flex gap-2"><a class="btn btn-light" href="{{ c.tutor.whatsapp_link }}" target="_blank" rel="noopener"><i class="bi bi-whatsapp"></i><span class="hide-mobile">WhatsApp</span></a>
+        <a class="btn btn-light" href="{{ url_for('agenda.novo', tutor_id=c.tutor.id) }}"><i class="bi bi-calendar-plus"></i><span class="hide-mobile">Agendar</span></a></div>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}<div class="panel">{{ empty_state('bi-emoji-smile', 'Todos os clientes voltaram recentemente') }}</div>{% endif %}
+</section>
+
+{# ================================================================ PACOTES #}
+{% elif aba == 'pacotes' %}
+<div class="kpi-grid">
+  {{ kpi_box('Pacotes vendidos', 'bi-bag-check', pac.vendidos, delta(pac.vendidos, pac_ant.vendidos) ~ ' · ' ~ pac.novos ~ ' novo(s), ' ~ pac.renovados ~ ' renovação(ões)') }}
+  {{ kpi_box('Receita de pacotes', 'bi-receipt', money(pac.vendidos_valor), delta(pac.vendidos_valor, pac_ant.vendidos_valor) ~ ' · pela data de início') }}
+  {{ kpi_box('Taxa de renovação', 'bi-arrow-repeat', pct(pac.taxa_renovacao), pac.renovacoes_aprovadas ~ ' aprovada(s) · ' ~ pac.renovacoes_recusadas ~ ' recusada(s)') }}
+  {{ kpi_box('Renovações pendentes', 'bi-hourglass', pac.renovacoes_pendentes, 'Aguardando decisão', attention=pac.renovacoes_pendentes > 0, href=url_for('pacotes.renovacoes')) }}
+</div>
+<div class="kpi-grid">
+  {{ kpi_box('Pacotes ativos', 'bi-ticket-perforated', pac.ativos, ('+' ~ pac.futuros ~ ' a iniciar') if pac.futuros else 'Vigentes hoje', href=url_for('pacotes.index')) }}
+  {{ kpi_box('Créditos disponíveis', 'bi-circle-half', pac.creditos_disponiveis, 'Uso dos créditos: ' ~ pct(pac.uso_pct)) }}
+  {{ kpi_box('Vencem em 7 dias', 'bi-alarm', pac.vencendo_7, 'Ciclos vigentes', attention=pac.vencendo_7 > 0, href=url_for('pacotes.index', situacao='vencendo')) }}
+  {{ kpi_box('Pagamento pendente', 'bi-cash-stack', pac.nao_pagos, money(pac.nao_pagos_valor) ~ ' em aberto', attention=pac.nao_pagos > 0, href=url_for('pacotes.index', situacao='pendente', status='')) }}
+</div>
+
+<div class="dash-grid cols-3-1 mb-4">
+  <section class="panel">
+    <div class="panel-head"><h2 class="section-title">Vendas de pacotes</h2><span class="hint">por {{ {'dia': 'dia', 'semana': 'semana', 'mes': 'mês'}[evolucao.granularidade] }}</span></div>
+    <div class="chart" data-chart="chEvoPac" aria-label="Novos contratos e renovações de pacotes ao longo do período"></div>
+    <script type="application/json" id="chEvoPac">{{ evolucao|tojson }}</script>
+  </section>
+  <section class="panel">
+    <div class="panel-head"><h2 class="section-title">No período</h2></div>
+    <dl class="kv mb-0">
+      <dt>Ciclos encerrados</dt><dd>{{ pac.encerrados }}</dd>
+      <dt>Créditos expirados</dt><dd>{{ pac.creditos_expirados }}</dd>
+      <dt>Participação no faturamento</dt><dd>{{ pct((fin.origem[1].competencia / fin.competencia * 100)|float if fin.competencia else none) }}</dd>
+    </dl>
+    <p class="definition mb-0">Créditos expirados são os registrados nas decisões de renovação do período.</p>
+  </section>
+</div>
+
+<div class="dash-grid cols-2">
+  <section class="panel">
+    <div class="panel-head"><h2 class="section-title">Por modelo de pacote</h2></div>
+    {% if modelos %}
+    <table class="mini-table">
+      <thead><tr><th>Modelo</th><th class="num">Vendidos</th><th class="num">Receita</th></tr></thead>
+      <tbody>{% for m in modelos %}<tr><td>{{ m.nome }}</td><td class="num">{{ m.qtd }}</td><td class="num">{{ money(m.valor) }}</td></tr>{% endfor %}</tbody>
+    </table>
+    {% else %}<p class="subtle mb-0">Nenhum pacote vendido no período.</p>{% endif %}
+  </section>
+  <section class="panel panel-flush">
+    <div class="panel-head"><h2 class="section-title">Vencendo em 7 dias</h2><a class="hint" href="{{ url_for('pacotes.index', situacao='vencendo') }}">Ver todos</a></div>
+    {% if vencendo.itens %}
+    <div class="data-list">
+      {% for pc in vencendo.itens %}
+      <a class="data-row" href="{{ url_for('pacotes.cliente_detalhe', pacote_cliente_id=pc.id) }}">
+        <div class="min-w-0"><div class="title">{{ pc.pet.nome }} · {{ pc.tutor.nome }}</div><div class="meta">{{ pc.pacote.nome }} · {{ pc.saldo_utilizavel }} crédito(s) restante(s)</div></div>
+        <div class="end">{{ validity(pc.data_fim) }}</div>
+      </a>
+      {% endfor %}
+    </div>
+    {% else %}<div class="panel">{{ empty_state('bi-check2-circle', 'Nenhum pacote vencendo') }}</div>{% endif %}
+  </section>
+</div>
+{% endif %}
+
+<p class="definition mt-4 mb-0"><i class="bi bi-info-circle"></i> Indicadores calculados a partir dos registros do sistema. Atendimentos excluídos não entram em nenhum cálculo; cancelados e faltas entram apenas nas taxas de cancelamento.</p>
+{% endblock %}
+
+{% block scripts %}<script src="{{ url_for('static', filename='js/charts.js') }}?v=2" defer></script>{% endblock %}

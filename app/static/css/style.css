@@ -788,6 +788,31 @@ a.data-row:hover, .data-row.is-link:hover { background: var(--surface-2); color:
 .mini-table th { color: var(--ink-500); font-weight: 600; font-size: var(--text-xs); text-transform: uppercase; letter-spacing: .04em; }
 .mini-table tr:last-child td { border-bottom: 0; }
 .mini-table td.num, .mini-table th.num { text-align: right; font-variant-numeric: tabular-nums; }
+.dash-custom { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; margin-left: auto; }
+.dash-custom .form-control { width: auto; min-width: 9.5rem; }
+@media (max-width: 767.98px) { .dash-custom { margin-left: 0; width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .dash-custom .form-control { min-width: 0; width: 100%; } .dash-custom > .subtle { display: none; } .dash-custom > .btn { grid-column: 1 / -1; } }
+.ai-links { display: flex; flex-wrap: wrap; gap: 6px; margin-top: var(--space-2); }
+.ai-link-group { display: inline-flex; gap: 4px; max-width: 100%; }
+.chip.chip-sm { font-size: var(--text-xs); padding: 0 12px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.chip.chip-icon { padding: 0; width: 40px; justify-content: center; color: var(--brand-700); }
+@media (max-width: 575.98px) {
+  .alert-item { grid-template-columns: 40px minmax(0, 1fr); }
+  .alert-item > .btn { grid-column: 2; justify-self: start; }
+}
+/* Heatmap: rampa sequencial de um só tom (verde da marca), do claro ao escuro */
+.heatmap .hm-cell.l1 { background: var(--brand-100); }
+.heatmap .hm-cell.l2 { background: var(--brand-200); }
+.heatmap .hm-cell.l3 { background: var(--brand-500); color: #fff; }
+.heatmap .hm-cell.l4 { background: var(--brand-700); color: #fff; }
+.heatmap .hm-cell.l5 { background: var(--brand-900); color: #fff; }
+.heatmap .hm-cell[data-qtd] { cursor: default; }
+.hm-scale { display: flex; align-items: center; gap: 4px; margin-top: var(--space-3); color: var(--ink-500); font-size: var(--text-xs); }
+.hm-scale .hm-cell { width: 18px; height: 12px; min-height: 0; aspect-ratio: auto; border-radius: 3px; display: inline-block; background: var(--surface-sunken); }
+.hm-scale .hm-cell.l1 { background: var(--brand-100); }
+.hm-scale .hm-cell.l2 { background: var(--brand-200); }
+.hm-scale .hm-cell.l3 { background: var(--brand-500); color: #fff; }
+.hm-scale .hm-cell.l4 { background: var(--brand-700); }
+.hm-scale .hm-cell.l5 { background: var(--brand-900); }
 
 /* ---------- 7. Utilitários e compatibilidade ---------- */
 .fact-label, .kpi-label, .stat-label, .form-label, .eyebrow, .pill, .chip, .btn { overflow-wrap: normal; word-break: normal; }
