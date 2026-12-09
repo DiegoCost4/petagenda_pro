@@ -1,33 +1,43 @@
 {% extends 'base.html' %}
-{% block title %}Login - PetAgenda Pro{% endblock %}
+{% block title %}Entrar · PetAgenda Pro{% endblock %}
 {% block content %}
-<div class="login-bg">
-  <div class="card card-soft p-4 p-md-5 w-100" style="max-width: 440px;">
-    <div class="text-center mb-4">
-      <div class="brand-icon mx-auto mb-3" style="width:70px;height:70px;font-size:2rem"><i class="bi bi-heart-pulse-fill"></i></div>
-      <h1 class="page-title h3 mb-1">PetAgenda Pro</h1>
-      <p class="subtle mb-0">Controle de banho, tosa, clientes e pets.</p>
+<div class="login-shell">
+  <section class="login-aside" aria-hidden="true">
+    <div class="brand-link text-white">
+      <span class="brand-icon" style="background:rgba(255,255,255,.14)"><i class="bi bi-heart-pulse-fill"></i></span>
+      <span class="brand-name text-white">PetAgenda Pro</span>
     </div>
-    <form method="post">
-      <div class="mb-3">
-        <label class="form-label">E-mail</label>
-        <input type="email" name="email" class="form-control" placeholder="admin@petagenda.local" required autofocus>
+    <div>
+      <h2>A rotina do pet shop organizada, do primeiro banho à renovação do pacote.</h2>
+      <div class="feature"><i class="bi bi-calendar3"></i><div><strong>Agenda do dia</strong><br><span class="opacity-75">Horários livres, status e pagamentos em um toque.</span></div></div>
+      <div class="feature"><i class="bi bi-ticket-perforated"></i><div><strong>Pacotes sob controle</strong><br><span class="opacity-75">Créditos, validade e renovações sem planilha.</span></div></div>
+      <div class="feature"><i class="bi bi-graph-up-arrow"></i><div><strong>Números do negócio</strong><br><span class="opacity-75">Faturamento, recebimentos e clientes que precisam voltar.</span></div></div>
+    </div>
+    <small class="opacity-50">Cuidado em cada visita.</small>
+  </section>
+  <section class="login-bg">
+    <div class="panel login-card">
+      <div class="mb-4">
+        <span class="brand-icon mb-3" style="width:48px;height:48px;font-size:1.35rem"><i class="bi bi-heart-pulse-fill"></i></span>
+        <h1 class="page-title">Entrar</h1>
+        <p class="subtle mb-0">Acesse a agenda e os cadastros do pet shop.</p>
       </div>
-      <div class="mb-3">
-        <label class="form-label">Senha</label>
-        <input type="password" name="password" class="form-control" placeholder="Sua senha" required>
-      </div>
-      <div class="form-check mb-4">
-        <input class="form-check-input" type="checkbox" name="remember" id="remember" checked>
-        <label class="form-check-label" for="remember">Manter conectado</label>
-      </div>
-      <button class="btn btn-primary w-100 py-3 fw-bold">Entrar</button>
-    </form>
-    <!-- <div class="alert alert-info mt-4 mb-0 small">
-      Primeiro acesso: <strong>admin@petagenda.local</strong><br>
-      Senha: <strong>admin123</strong><br>
-      Troque a senha criando outro usuário em Configurações.
-    </div> -->
-  </div>
+      <form method="post" class="vstack gap-3">
+        <div>
+          <label class="form-label" for="email">E-mail</label>
+          <input type="email" id="email" name="email" class="form-control" autocomplete="username" inputmode="email" required autofocus>
+        </div>
+        <div>
+          <label class="form-label" for="password">Senha</label>
+          <input type="password" id="password" name="password" class="form-control" autocomplete="current-password" required>
+        </div>
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" name="remember" id="remember" checked>
+          <label class="form-check-label" for="remember">Manter conectado neste aparelho</label>
+        </div>
+        <button type="submit" class="btn btn-primary btn-lg w-100">Entrar</button>
+      </form>
+    </div>
+  </section>
 </div>
 {% endblock %}

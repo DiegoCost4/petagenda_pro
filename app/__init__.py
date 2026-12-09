@@ -50,6 +50,7 @@ def create_app():
     from .routes.financeiro import bp as financeiro_bp
     from .routes.configuracoes import bp as configuracoes_bp
     from .routes.hotel import bp as hotel_bp
+    from .routes.gerencial import bp as gerencial_bp
 
     app.register_blueprint(auth_bp)
     app.register_blueprint(dashboard_bp)
@@ -61,6 +62,10 @@ def create_app():
     app.register_blueprint(financeiro_bp)
     app.register_blueprint(configuracoes_bp)
     app.register_blueprint(hotel_bp)
+    app.register_blueprint(gerencial_bp)
+
+    from .ui import register_ui
+    register_ui(app)
 
     @app.context_processor
     def inject_package_validity():
@@ -69,6 +74,10 @@ def create_app():
     @app.errorhandler(404)
     def not_found(error):
         return render_template("errors/404.html"), 404
+
+    @app.errorhandler(403)
+    def forbidden(error):
+        return render_template("errors/403.html"), 403
 
     @app.errorhandler(500)
     def internal_error(error):
