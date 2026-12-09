@@ -4,6 +4,7 @@ from flask import Blueprint, render_template, request, redirect, url_for, flash
 from flask_login import login_required, current_user
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy import or_
+from sqlalchemy.orm import joinedload, selectinload
 from app.extensions import db
 from app.models import Pacote, PacoteCliente, Tutor, Pet, Servico, UsoPacote, Agendamento, RenovacaoPacote
 from app.package_cycles import VALIDADE_DIAS, decidir, pendencias, vencimento
@@ -60,27 +61,42 @@ def cliente_form_context(pacote_cliente=None):
 @login_required
 def index():
     q = request.args.get("q", "").strip()
-    status = request.args.get("status", "Ativo").strip()
+    situacao = request.args.get("situacao", "").strip()
+    # Filtros adicionais de leitura: "vencendo" (ativos que vencem em até 7 dias)
+    # e "pendente" (pagamento não registrado, qualquer situação exceto cancelado).
+    status_padrao = "Ativo" if situacao in ("", "vencendo") else ""
+    status = request.args.get("status", status_padrao).strip()
+    hoje = date.today()
 
-    modelos = Pacote.query.order_by(Pacote.ativo.desc(), Pacote.nome).all()
+    carregar_saldos = (
+        selectinload(PacoteCliente.usos).joinedload(UsoPacote.agendamento),
+        joinedload(PacoteCliente.pacote).joinedload(Pacote.servico),
+        joinedload(PacoteCliente.tutor), joinedload(PacoteCliente.pet),
+    )
+    modelos = Pacote.query.options(joinedload(Pacote.servico), selectinload(Pacote.clientes)).order_by(Pacote.ativo.desc(), Pacote.nome).all()
     query = (
         PacoteCliente.query
         .join(PacoteCliente.tutor)
         .join(PacoteCliente.pet)
         .join(PacoteCliente.pacote)
+        .options(*carregar_saldos)
     )
     if q:
         like = f"%{q}%"
         query = query.filter(or_(Tutor.nome.ilike(like), Pet.nome.ilike(like), Pacote.nome.ilike(like)))
     if status:
         query = query.filter(PacoteCliente.status == status)
+    if situacao == "vencendo":
+        query = query.filter(PacoteCliente.data_fim >= hoje, PacoteCliente.data_fim <= hoje + timedelta(days=7))
+    elif situacao == "pendente":
+        query = query.filter(PacoteCliente.pago.is_(False), PacoteCliente.status != "Cancelado")
     pacotes_clientes = query.order_by(PacoteCliente.data_fim, PacoteCliente.id.desc()).all()
 
-    hoje = date.today()
-    ativos = PacoteCliente.query.filter_by(status="Ativo").all()
+    ativos = PacoteCliente.query.options(selectinload(PacoteCliente.usos).joinedload(UsoPacote.agendamento)).filter_by(status="Ativo").all()
     ativos_vigentes = [item for item in ativos if item.data_inicio <= hoje <= item.data_fim]
     creditos_abertos = sum(item.saldo for item in ativos_vigentes)
     vencendo = sum(1 for item in ativos_vigentes if 0 <= (item.data_fim - hoje).days <= 7)
+    pagamento_pendente = PacoteCliente.query.filter(PacoteCliente.pago.is_(False), PacoteCliente.status != "Cancelado").count()
 
     return render_template(
         "pacotes/index.html",
@@ -88,10 +104,14 @@ def index():
         pacotes_clientes=pacotes_clientes,
         q=q,
         status=status,
+        situacao=situacao,
         status_options=STATUS_PACOTE_CLIENTE,
         total_ativos=len(ativos_vigentes),
         creditos_abertos=creditos_abertos,
         vencendo=vencendo,
+        pagamento_pendente=pagamento_pendente,
+        renovacoes_pendentes=len(pendencias(hoje)),
+        hoje=hoje,
     )
 
 

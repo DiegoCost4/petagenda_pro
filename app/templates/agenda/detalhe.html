@@ -1,101 +1,138 @@
 {% extends 'base.html' %}
-{% block title %}Agendamento {{ agendamento.id }} - PetAgenda Pro{% endblock %}
+{% from 'components/ui.html' import status_pill, payment_pill, pet_avatar %}
+{% block title %}{{ agendamento.pet.nome }} · Atendimento · PetAgenda Pro{% endblock %}
+{% block topbar_title %}Atendimento{% endblock %}
 {% block content %}
-<div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
-  <div>
-    <a href="{{ url_for('agenda.index', data=agendamento.data.strftime('%Y-%m-%d')) }}" class="text-decoration-none subtle"><i class="bi bi-arrow-left"></i> Agenda</a>
-    <h1 class="page-title h3 mt-2 mb-0">{{ agendamento.pet.nome }}</h1>
-    <p class="subtle mb-0">{{ agendamento.data.strftime('%d/%m/%Y') }} • {{ agendamento.hora_inicio }} às {{ agendamento.hora_fim }}</p>
+{% set a = agendamento %}
+<div class="page-head">
+  <div class="d-flex align-items-center gap-3 min-w-0">
+    {{ pet_avatar(a.pet, 'avatar-lg') }}
+    <div class="min-w-0">
+      <a href="{{ url_for('agenda.index', data=a.data.strftime('%Y-%m-%d')) }}" class="back-link"><i class="bi bi-arrow-left"></i>Agenda de {{ a.data.strftime('%d/%m') }}</a>
+      <h1 class="page-title">{{ a.pet.nome }}</h1>
+      <p class="lead-text">{{ a.data|data_extenso }} · <span class="num">{{ a.hora_inicio }}–{{ a.hora_fim }}</span></p>
+    </div>
   </div>
-  <span class="badge text-bg-{{ 'dark' if agendamento.excluido_em else agendamento.badge_class }} rounded-pill fs-6 px-3 py-2">{{ 'Excluído' if agendamento.excluido_em else agendamento.status }}</span>
+  <div class="d-flex gap-2 align-items-center flex-wrap">
+    {{ status_pill(a.status, a.excluido_em, 'lg') }}
+    {{ payment_pill(a) }}
+  </div>
 </div>
 
-<div class="row g-3">
-  <div class="col-lg-7">
-    <div class="card card-soft p-3 p-md-4 mb-3">
-      <h2 class="h5 fw-bold mb-3">Dados do atendimento</h2>
-      <div class="row g-3">
-        <div class="col-md-6"><div class="bg-light rounded-4 p-3"><div class="subtle small">Tutor</div><div class="fw-bold">{{ agendamento.tutor.nome }}</div><div class="small">{{ agendamento.tutor.telefone }}</div></div></div>
-        <div class="col-md-6"><div class="bg-light rounded-4 p-3"><div class="subtle small">Serviço</div><div class="fw-bold">{{ agendamento.servicos_descricao }}</div><div class="small">{{ agendamento.duracao_total_minutos }} minutos • <span class="sensitive-value">{{ agendamento.valor_resumo }}</span></div></div></div>
-        <div class="col-md-6"><div class="bg-light rounded-4 p-3"><div class="subtle small">Pagamento</div><div class="fw-bold">{{ 'Pago' if agendamento.pago else 'Pendente' }}</div><div class="small">{{ agendamento.forma_pagamento or 'Forma não informada' }}</div></div></div>
-        <div class="col-md-6"><div class="bg-light rounded-4 p-3"><div class="subtle small">Pet</div><div class="fw-bold">{{ agendamento.pet.nome }} - {{ agendamento.pet.porte }}</div><div class="small">{{ agendamento.pet.raca or 'Sem raça informada' }}</div></div></div>
-      </div>
-      {% if agendamento.coberto_por_pacote %}
-      <div class="package-summary active mt-3">
-        <i class="bi bi-ticket-perforated"></i>
-        <span>{{ agendamento.pacote_cliente.pacote.nome }} • {{ agendamento.pacote_cliente.saldo }} créditos livres</span>
-      </div>
-      {% endif %}
-      <hr>
-      <h3 class="h6 fw-bold">Observações do atendimento</h3>
-      <p class="mb-0">{{ agendamento.observacoes or 'Nenhuma observação.' }}</p>
-      {% if agendamento.excluido_em %}<hr><p class="mb-0 small text-muted">Excluído em {{ agendamento.excluido_em.strftime('%d/%m/%Y %H:%M') }} UTC por {{ agendamento.excluido_por.nome if agendamento.excluido_por else 'usuário não identificado' }}. Status anterior: {{ agendamento.status }}. Pagamento e vínculo com o pacote foram preservados.</p>{% endif %}
-    </div>
+{% if a.excluido_em %}
+<div class="notice notice-warn mb-4"><i class="bi bi-archive"></i><div>Excluído em {{ a.excluido_em.strftime('%d/%m/%Y %H:%M') }} UTC por {{ a.excluido_por.nome if a.excluido_por else 'usuário não identificado' }}. Status anterior: {{ a.status }}. Pagamento e vínculo com o pacote foram preservados.</div></div>
+{% endif %}
+{% if a.pet.restricoes %}
+<div class="notice notice-warn mb-4"><i class="bi bi-exclamation-triangle-fill"></i><div><strong>Restrições do pet:</strong> {{ a.pet.restricoes }}</div></div>
+{% endif %}
 
-    <div class="card card-soft p-3 p-md-4">
-      <h2 class="h5 fw-bold mb-3">Cuidados do pet</h2>
-      <p><strong>Observações:</strong><br>{{ agendamento.pet.observacoes or '-' }}</p>
-      <p class="mb-0"><strong>Restrições:</strong><br>{{ agendamento.pet.restricoes or '-' }}</p>
+<div class="row g-4">
+  <div class="col-lg-7">
+    <div class="gap-section">
+      {% if not a.excluido_em %}
+      <section class="panel">
+        <div class="panel-head"><h2 class="section-title">Status do atendimento</h2><span class="hint">Toque para atualizar</span></div>
+        <form method="post" action="{{ url_for('agenda.status', agendamento_id=a.id) }}" class="status-steps" aria-label="Alterar status">
+          {% for st in ['Agendado', 'Confirmado', 'Em atendimento', 'Pronto', 'Entregue'] %}
+            <button type="submit" name="status" value="{{ st }}" class="status-step {{ st|status_class }} {{ 'active' if a.status == st }}" {% if a.status == st %}aria-pressed="true"{% endif %}>{{ st }}</button>
+          {% endfor %}
+        </form>
+        {% if a.status in ['Cancelado', 'Faltou'] %}<p class="small subtle mt-2 mb-0">Atualmente <strong>{{ a.status }}</strong>. Escolher uma etapa reativa o atendimento (se o pacote ainda permitir o crédito).</p>{% endif %}
+      </section>
+      {% endif %}
+
+      <section class="panel">
+        <div class="panel-head"><h2 class="section-title">Dados do atendimento</h2></div>
+        <div class="facts">
+          <div class="fact"><div class="fact-label">Tutor</div><div class="fact-value">{{ a.tutor.nome }}</div><div class="small subtle">{{ a.tutor.telefone }}</div></div>
+          <div class="fact"><div class="fact-label">Pet</div><div class="fact-value">{{ a.pet.nome }} · {{ a.pet.porte }}</div><div class="small subtle">{{ a.pet.raca or 'Raça não informada' }}</div></div>
+          <div class="fact"><div class="fact-label">Serviços</div><div class="fact-value">{{ a.servicos_descricao }}</div><div class="small subtle">{{ a.duracao_total_minutos|duracao if a.duracao_total_minutos else 'Sem tempo adicional' }}</div></div>
+          <div class="fact"><div class="fact-label">Valor</div><div class="fact-value sensitive-value">{{ a.valor_resumo }}</div><div class="small subtle">{{ a.forma_pagamento or 'Forma não informada' }}</div></div>
+        </div>
+        {% if a.coberto_por_pacote %}
+        <a class="package-summary active mt-3 text-decoration-none" href="{{ url_for('pacotes.cliente_detalhe', pacote_cliente_id=a.pacote_cliente.id) }}">
+          <i class="bi bi-ticket-perforated"></i>
+          <span>{{ a.pacote_cliente.pacote.nome }} · {{ a.pacote_cliente.saldo }} crédito{{ 's' if a.pacote_cliente.saldo != 1 }} livre{{ 's' if a.pacote_cliente.saldo != 1 }} · {{ 'crédito usado' if a.is_ativo else 'crédito devolvido' }}</span>
+          <i class="bi bi-chevron-right ms-auto"></i>
+        </a>
+        {% endif %}
+        <h3 class="h6 fw-bold mt-4">Observações do atendimento</h3>
+        <p class="mb-0">{{ a.observacoes or 'Nenhuma observação.' }}</p>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head"><h2 class="section-title">Cuidados do pet</h2><a class="btn btn-sm btn-ghost" href="{{ url_for('pets.detalhe', pet_id=a.pet_id) }}">Ficha do pet <i class="bi bi-arrow-right"></i></a></div>
+        <dl class="kv">
+          <dt>Observações</dt><dd>{{ a.pet.observacoes or '—' }}</dd>
+          <dt>Restrições</dt><dd>{{ a.pet.restricoes or '—' }}</dd>
+        </dl>
+      </section>
     </div>
   </div>
+
   <div class="col-lg-5">
-    {% if not agendamento.excluido_em %}
-    <div class="card card-soft p-3 p-md-4 mb-3">
-      <h2 class="h5 fw-bold mb-3">Atualizar status</h2>
-      <form method="post" action="{{ url_for('agenda.status', agendamento_id=agendamento.id) }}" class="d-grid gap-2">
-        <select name="status" class="form-select">
-          {% for status in status_options %}<option value="{{ status }}" {% if agendamento.status == status %}selected{% endif %}>{{ status }}</option>{% endfor %}
-        </select>
-        <button class="btn btn-primary">Atualizar</button>
-      </form>
-    </div>
+    {% if not a.excluido_em %}
+    <div class="gap-section">
+      <section class="panel" id="pagamento">
+        <div class="panel-head"><h2 class="section-title">Pagamento</h2></div>
+        {% if a.coberto_por_pacote and a.valor <= 0 %}
+          <div class="notice {{ 'notice-ok' if a.is_ativo else '' }} mb-3"><i class="bi bi-ticket-perforated"></i><div>{{ 'Coberto pelo pacote — nada a receber.' if a.is_ativo else 'Pacote vinculado; crédito devolvido.' }}</div></div>
+          <a class="btn btn-light w-100" href="{{ url_for('pacotes.cliente_detalhe', pacote_cliente_id=a.pacote_cliente.id) }}">Abrir saldo do pacote</a>
+        {% elif a.pago %}
+          <div class="notice notice-ok mb-3"><i class="bi bi-check-circle-fill"></i><div><strong>Pagamento registrado</strong>{% if a.pagamento %}<br><span class="small"><span class="sensitive-value">{{ a.pagamento.valor|brl_plain }}</span> · {{ a.pagamento.forma_pagamento }} · {{ a.pagamento.data_pagamento.strftime('%d/%m/%Y') }}</span>{% endif %}</div></div>
+          <form method="post" action="{{ url_for('financeiro.estornar', agendamento_id=a.id) }}" data-confirm="O registro de pagamento deste atendimento será removido. Use apenas para corrigir um lançamento errado." data-confirm-title="Remover pagamento?" data-confirm-variant="danger" data-confirm-ok="Remover pagamento">
+            <button class="btn btn-outline-danger w-100">Remover pagamento</button>
+          </form>
+        {% else %}
+          <form method="post" action="{{ url_for('financeiro.pagar', agendamento_id=a.id) }}" class="vstack gap-3">
+            <input type="hidden" name="valor" value="{{ a.valor }}">
+            <div class="d-flex justify-content-between align-items-baseline"><span class="subtle">Valor a receber</span><strong class="fs-4">{{ a.valor|brl }}</strong></div>
+            <fieldset>
+              <legend class="form-label">Forma de pagamento</legend>
+              <div class="d-flex flex-wrap gap-2">
+                {% for forma in ['Pix', 'Dinheiro', 'Cartão de débito', 'Cartão de crédito'] %}
+                  <input class="chip-check" type="radio" name="forma_pagamento" id="fp{{ loop.index }}" value="{{ forma }}" {% if (a.forma_pagamento or 'Pix') == forma %}checked{% endif %}>
+                  <label class="chip" for="fp{{ loop.index }}">{{ forma }}</label>
+                {% endfor %}
+              </div>
+            </fieldset>
+            <button class="btn btn-primary btn-lg"><i class="bi bi-cash-coin"></i>Registrar pagamento</button>
+            {% if a.status in ['Agendado', 'Confirmado', 'Pronto'] %}<p class="small subtle mb-0">Ao registrar, o atendimento passa para <strong>Entregue</strong>.</p>{% endif %}
+          </form>
+        {% endif %}
+      </section>
 
-    <div class="card card-soft p-3 p-md-4 mb-3">
-      <h2 class="h5 fw-bold mb-3">WhatsApp</h2>
-      <div class="d-grid gap-2">
-        <a class="btn btn-success" href="{{ msg_confirmacao }}" target="_blank"><i class="bi bi-whatsapp me-1"></i>Confirmar agendamento</a>
-        <a class="btn btn-outline-success" href="{{ msg_pronto }}" target="_blank"><i class="bi bi-whatsapp me-1"></i>Avisar que está pronto</a>
-        <a class="btn btn-outline-success" href="{{ msg_taxi_dog }}" target="_blank" rel="noopener noreferrer"><i class="bi bi-truck me-1"></i>Avisar saída do táxi dog</a>
-      </div>
-    </div>
+      <section class="panel">
+        <div class="panel-head"><h2 class="section-title">WhatsApp</h2></div>
+        <div class="d-grid gap-2">
+          <a class="btn btn-success" href="{{ msg_confirmacao }}" target="_blank" rel="noopener noreferrer"><i class="bi bi-whatsapp"></i>Confirmar agendamento</a>
+          <a class="btn btn-outline-success" href="{{ msg_pronto }}" target="_blank" rel="noopener noreferrer"><i class="bi bi-whatsapp"></i>Avisar que está pronto</a>
+          <a class="btn btn-outline-success" href="{{ msg_taxi_dog }}" target="_blank" rel="noopener noreferrer"><i class="bi bi-truck"></i>Avisar saída do táxi dog</a>
+        </div>
+      </section>
 
-    <div class="card card-soft p-3 p-md-4 mb-3">
-      <h2 class="h5 fw-bold mb-3">Pagamento</h2>
-      {% if agendamento.coberto_por_pacote and agendamento.valor <= 0 %}
-        <p class="{{ 'text-success' if agendamento.is_ativo else 'text-muted' }} fw-bold"><i class="bi bi-ticket-perforated"></i> {{ 'Coberto pelo pacote' if agendamento.is_ativo else 'Pacote vinculado, crédito devolvido' }}</p>
-        <a class="btn btn-outline-primary w-100" href="{{ url_for('pacotes.cliente_detalhe', pacote_cliente_id=agendamento.pacote_cliente.id) }}">Abrir saldo do pacote</a>
-      {% elif agendamento.pago %}
-        <p class="text-success fw-bold"><i class="bi bi-check-circle"></i> Pagamento registrado</p>
-        <form method="post" action="{{ url_for('financeiro.estornar', agendamento_id=agendamento.id) }}" data-confirm="Remover pagamento deste agendamento?">
-          <button class="btn btn-outline-danger w-100">Remover pagamento</button>
-        </form>
-      {% else %}
-        <form method="post" action="{{ url_for('financeiro.pagar', agendamento_id=agendamento.id) }}" class="vstack gap-2">
-          <input type="hidden" name="valor" value="{{ agendamento.valor }}">
-          <select name="forma_pagamento" class="form-select">
-            <option value="Pix">Pix</option>
-            <option value="Dinheiro">Dinheiro</option>
-            <option value="Cartão de débito">Cartão de débito</option>
-            <option value="Cartão de crédito">Cartão de crédito</option>
-          </select>
-          <button class="btn btn-primary">Marcar como pago</button>
-        </form>
-      {% endif %}
-    </div>
-
-    <div class="card card-soft p-3 p-md-4">
-      <h2 class="h5 fw-bold mb-3">Ações</h2>
-      <div class="d-grid gap-2">
-        <a class="btn btn-outline-primary" href="{{ url_for('agenda.novo', tutor_id=agendamento.tutor_id, data=agendamento.data.strftime('%Y-%m-%d'), hora_inicio=agendamento.hora_inicio) }}"><i class="bi bi-plus-lg me-1"></i>Agendar outro pet</a>
-        <a class="btn btn-light" href="{{ url_for('agenda.editar', agendamento_id=agendamento.id) }}"><i class="bi bi-pencil me-1"></i>Editar</a>
-        {% if agendamento.status != 'Cancelado' %}<form method="post" action="{{ url_for('agenda.cancelar', agendamento_id=agendamento.id) }}" data-confirm="Cancelar este agendamento? Ele continuará visível na agenda e o crédito do pacote será devolvido.">
-          <button class="btn btn-outline-warning w-100"><i class="bi bi-x-circle me-1"></i>Cancelar agendamento</button>
-        </form>{% endif %}
-        <form method="post" action="{{ url_for('agenda.excluir', agendamento_id=agendamento.id) }}" data-confirm="Excluir este agendamento da agenda? O registro ficará no histórico de excluídos, o crédito será devolvido e pagamentos já registrados serão preservados.">
-          <button class="btn btn-outline-danger w-100"><i class="bi bi-trash me-1"></i>Excluir agendamento</button>
-        </form>
-        <p class="small text-muted mb-0">Cancelar mantém o item visível na agenda. Excluir retira o item da agenda e mantém um registro para auditoria.</p>
-      </div>
+      <section class="panel">
+        <div class="panel-head"><h2 class="section-title">Ações</h2></div>
+        <div class="d-grid gap-2">
+          <a class="btn btn-outline-primary" href="{{ url_for('agenda.novo', tutor_id=a.tutor_id, data=a.data.strftime('%Y-%m-%d'), hora_inicio=a.hora_inicio) }}"><i class="bi bi-plus-lg"></i>Agendar outro pet</a>
+          <a class="btn btn-light" href="{{ url_for('agenda.editar', agendamento_id=a.id) }}"><i class="bi bi-pencil"></i>Editar agendamento</a>
+          {% if a.status not in ['Cancelado', 'Faltou'] %}
+          <div class="d-grid gap-2" style="grid-template-columns:1fr 1fr">
+            <form method="post" action="{{ url_for('agenda.status', agendamento_id=a.id) }}" data-confirm="O atendimento fica registrado como falta e o crédito do pacote, se houver, é devolvido." data-confirm-title="Registrar falta?" data-confirm-ok="Registrar falta">
+              <input type="hidden" name="status" value="Faltou">
+              <button class="btn btn-outline-warning w-100"><i class="bi bi-person-x"></i>Faltou</button>
+            </form>
+            <form method="post" action="{{ url_for('agenda.cancelar', agendamento_id=a.id) }}" data-confirm="Ele continuará visível na agenda como cancelado e o crédito do pacote será devolvido." data-confirm-title="Cancelar agendamento?" data-confirm-ok="Cancelar agendamento">
+              <button class="btn btn-outline-warning w-100"><i class="bi bi-x-circle"></i>Cancelar</button>
+            </form>
+          </div>
+          {% endif %}
+          <form method="post" action="{{ url_for('agenda.excluir', agendamento_id=a.id) }}" data-confirm="O registro sai da agenda e fica no histórico de excluídos. O horário é liberado, o crédito é devolvido e pagamentos já registrados são preservados." data-confirm-title="Excluir agendamento?" data-confirm-variant="danger" data-confirm-ok="Excluir">
+            <button class="btn btn-outline-danger w-100"><i class="bi bi-trash"></i>Excluir agendamento</button>
+          </form>
+          <p class="small subtle mb-0">Cancelar mantém o item visível na agenda. Excluir retira o item da agenda e mantém um registro para auditoria.</p>
+        </div>
+      </section>
     </div>
     {% endif %}
   </div>

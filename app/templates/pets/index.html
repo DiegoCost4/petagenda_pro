@@ -1,38 +1,31 @@
 {% extends 'base.html' %}
-{% block title %}Pets - PetAgenda Pro{% endblock %}
+{% from 'components/ui.html' import pet_avatar, empty_state %}
+{% block title %}Pets · PetAgenda Pro{% endblock %}
+{% block topbar_title %}Pets{% endblock %}
 {% block content %}
-<div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3 holiday-module-heading holiday-module-heading--pets">
-  <div>
-    <h1 class="page-title h3 mb-1">Pets</h1>
-    <p class="subtle mb-0">Animais cadastrados e histórico de cuidados.</p>
-  </div>
-  <a class="btn btn-primary" href="{{ url_for('pets.novo') }}"><i class="bi bi-plus-lg me-1"></i>Novo pet</a>
+<div class="page-head holiday-module-heading holiday-module-heading--pets">
+  <div><h1 class="page-title">Pets</h1><p class="lead-text">{{ pets|length }} pet{{ 's' if pets|length != 1 }}{{ ' encontrados' if q }}.</p></div>
+  <div class="page-actions"><a class="btn btn-primary" href="{{ url_for('pets.novo') }}"><i class="bi bi-plus-lg"></i>Novo pet</a></div>
 </div>
-<div class="card card-soft p-3 p-md-4 holiday-list-panel">
-  <form class="row g-2 mb-3">
-    <div class="col"><input class="form-control" name="q" value="{{ q }}" placeholder="Buscar por pet, raça ou tutor"></div>
-    <div class="col-auto"><button class="btn btn-outline-primary"><i class="bi bi-search"></i></button></div>
-  </form>
-  {% if pets %}
-    <div class="row g-3">
-      {% for pet in pets %}
-      <div class="col-md-6 col-xl-4">
-        <a href="{{ url_for('pets.detalhe', pet_id=pet.id) }}" class="text-decoration-none text-dark">
-          <div class="bg-light rounded-4 p-3 h-100 d-flex gap-3 align-items-center holiday-pet-tile{% if loop.first %} holiday-pet-tile--accent{% endif %}">
-            {% if pet.foto %}<img class="avatar-pet" src="{{ url_for('static', filename=pet.foto) }}">{% else %}<div class="avatar-empty"><i class="bi bi-heart-fill"></i></div>{% endif %}
-            <div>
-              <div class="fw-bold">{{ pet.nome }}</div>
-              <div class="subtle small">{{ pet.tutor.nome }}</div>
-              <span class="badge rounded-pill text-bg-light border">{{ pet.porte }}</span>
-              <span class="badge rounded-pill text-bg-light border">{{ pet.especie }}</span>
-            </div>
-          </div>
-        </a>
-      </div>
-      {% endfor %}
+<form class="d-flex gap-2 mb-4" role="search">
+  <div class="search-field flex-grow-1" style="max-width:520px"><i class="bi bi-search"></i><input class="form-control" type="search" name="q" value="{{ q }}" placeholder="Pet, raça ou tutor" aria-label="Buscar pets"></div>
+  <button class="btn btn-light">Buscar</button>
+</form>
+{% if pets %}
+<div class="pet-grid holiday-list-panel" style="background:transparent;box-shadow:none">
+  {% for pet in pets %}
+  <a href="{{ url_for('pets.detalhe', pet_id=pet.id) }}" class="pet-card holiday-pet-tile{% if loop.first %} holiday-pet-tile--accent{% endif %}">
+    {{ pet_avatar(pet) }}
+    <div class="min-w-0">
+      <div class="fw-bold">{{ pet.nome }} {% if not pet.ativo %}<span class="pill pill-neutral">Inativo</span>{% endif %}</div>
+      <div class="subtle small text-truncate">{{ pet.tutor.nome }}</div>
+      <div class="pet-tags mt-1"><span class="pet-tag">{{ pet.porte }}</span><span class="pet-tag">{{ pet.especie }}</span>{% if pet.raca %}<span class="pet-tag">{{ pet.raca }}</span>{% endif %}</div>
     </div>
-  {% else %}
-    <div class="text-center py-5 subtle holiday-empty holiday-empty--paw">Nenhum pet encontrado.</div>
-  {% endif %}
+    {% if pet.restricoes %}<i class="bi bi-exclamation-triangle-fill text-danger ms-auto" title="Possui restrições" aria-label="Possui restrições"></i>{% endif %}
+  </a>
+  {% endfor %}
 </div>
+{% else %}
+<div class="panel holiday-empty holiday-empty--paw">{{ empty_state('bi-heart', 'Nenhum pet encontrado', 'Tente buscar pelo nome do tutor.' if q else '', url_for('pets.novo'), 'Novo pet') }}</div>
+{% endif %}
 {% endblock %}

@@ -1,12 +1,14 @@
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from flask import Blueprint, render_template
 from flask_login import login_required
 from markupsafe import Markup, escape
 from sqlalchemy import func, or_
-from app.models import Agendamento, Tutor, Pet, Pagamento, PacoteCliente, Hospedagem
+from sqlalchemy.orm import joinedload, selectinload
+from app.extensions import db
+from app.models import Agendamento, AgendamentoServico, Tutor, Pet, Pagamento, PacoteCliente, Hospedagem, HospedagemPet
 from app.package_cycles import pendencias
-from app.utils import brl, generate_available_slots
+from app.utils import brl, free_windows
 
 bp = Blueprint("dashboard", __name__)
 
@@ -25,8 +27,17 @@ def brl_plain_filter(value):
 @login_required
 def index():
     hoje = date.today()
-    agendamentos_hoje = Agendamento.query.filter_by(data=hoje).filter(Agendamento.excluido_em.is_(None)).order_by(Agendamento.hora_inicio).all()
+    agendamentos_hoje = (
+        Agendamento.query.filter_by(data=hoje).filter(Agendamento.excluido_em.is_(None))
+        .options(
+            joinedload(Agendamento.pet), joinedload(Agendamento.tutor), joinedload(Agendamento.servico),
+            selectinload(Agendamento.servicos_itens).joinedload(AgendamentoServico.servico),
+            joinedload(Agendamento.pacote_uso), joinedload(Agendamento.pagamento),
+        )
+        .order_by(Agendamento.hora_inicio).all()
+    )
     ativos_hoje = [a for a in agendamentos_hoje if a.status not in ["Cancelado", "Faltou"]]
+    # Mesma regra de "previsto" já usada: atendimentos ativos + pacotes iniciados/pagos hoje + hospedagens que entram hoje.
     pacotes_hoje = PacoteCliente.query.filter(
         PacoteCliente.status != "Cancelado",
         or_(PacoteCliente.data_inicio == hoje, PacoteCliente.data_pagamento == hoje),
@@ -43,29 +54,54 @@ def index():
     for a in agendamentos_hoje:
         status_count[a.status] = status_count.get(a.status, 0) + 1
 
-    semana_inicio = hoje - timedelta(days=hoje.weekday())
-    semana_fim = semana_inicio + timedelta(days=6)
-    agenda_semana = Agendamento.query.filter(
-        Agendamento.data >= semana_inicio,
-        Agendamento.data <= semana_fim,
-        Agendamento.excluido_em.is_(None),
-    ).order_by(Agendamento.data, Agendamento.hora_inicio).all()
+    agora = datetime.now().strftime("%H:%M")
+    em_andamento = [a for a in ativos_hoje if a.status in {"Em atendimento", "Pronto"}]
+    a_seguir = [a for a in ativos_hoje if a.status in {"Agendado", "Confirmado"} and a.hora_fim >= agora][:4]
+    concluidos = [a for a in ativos_hoje if a.status == "Entregue"]
+    a_receber_hoje = [a for a in ativos_hoje if not a.pago and Decimal(a.valor or 0) > 0]
+
+    pacotes_vencendo = PacoteCliente.query.filter(
+        PacoteCliente.status == "Ativo", PacoteCliente.data_fim >= hoje, PacoteCliente.data_fim <= hoje + timedelta(days=7),
+    ).count()
+    pacotes_nao_pagos = PacoteCliente.query.filter(PacoteCliente.pago.is_(False), PacoteCliente.status != "Cancelado").count()
+    inicio_pend = hoje - timedelta(days=30)
+    pendentes_anteriores = (
+        db.session.query(func.count(Agendamento.id), func.coalesce(func.sum(Agendamento.valor), 0))
+        .filter(
+            Agendamento.data >= inicio_pend, Agendamento.data < hoje, Agendamento.excluido_em.is_(None),
+            Agendamento.status.notin_(["Cancelado", "Faltou"]), Agendamento.pago.is_(False), Agendamento.valor > 0,
+        ).one()
+    )
+    pets_hospedados = (
+        db.session.query(func.count(HospedagemPet.pet_id))
+        .join(Hospedagem, Hospedagem.id == HospedagemPet.hospedagem_id)
+        .filter(Hospedagem.status == "Hospedado").scalar()
+    )
 
     return render_template(
         "dashboard/index.html",
         hoje=hoje,
+        agora=agora,
         agendamentos_hoje=agendamentos_hoje,
         total_agendamentos=len(ativos_hoje),
         total_previsto=total_previsto,
         total_recebido=total_recebido,
         proximo=proximo,
         status_count=status_count,
+        em_andamento=em_andamento,
+        a_seguir=a_seguir,
+        concluidos=concluidos,
+        a_receber_hoje=a_receber_hoje,
+        janelas=free_windows(hoje, agendamentos_hoje),
         total_tutores=Tutor.query.filter_by(ativo=True).count(),
         total_pets=Pet.query.filter_by(ativo=True).count(),
-        agenda_semana=agenda_semana,
         renovacoes_pendentes=len(pendencias(hoje)),
-        pacotes_vencendo=sum(1 for p in PacoteCliente.query.filter_by(status="Ativo").all() if 0 <= (p.data_fim - hoje).days <= 7),
-        pets_hospedados=sum(len(h.pets) for h in Hospedagem.query.filter_by(status="Hospedado").all()),
+        pacotes_vencendo=pacotes_vencendo,
+        pacotes_nao_pagos=pacotes_nao_pagos,
+        pendentes_anteriores_qtd=pendentes_anteriores[0],
+        pendentes_anteriores_valor=Decimal(pendentes_anteriores[1] or 0),
+        inicio_pend=inicio_pend,
+        pets_hospedados=pets_hospedados or 0,
         entradas_hoje=Hospedagem.query.filter_by(entrada=hoje, status="Agendado").count(),
         saidas_hoje=Hospedagem.query.filter_by(saida=hoje, status="Hospedado").count(),
     )

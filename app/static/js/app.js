@@ -135,6 +135,15 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   });
 
+  /* ---------- Seletor de data em botão: abre o calendário nativo ---------- */
+  document.querySelectorAll('.date-picker').forEach(wrapper => {
+    const input = wrapper.querySelector('input[type="date"]');
+    if (!input) return;
+    wrapper.addEventListener('click', event => {
+      if (event.target !== input && input.showPicker) { try { input.showPicker(); } catch (e) { input.focus(); } }
+    });
+  });
+
   /* ---------- Filtros que enviam sozinhos ---------- */
   document.querySelectorAll('[data-autosubmit]').forEach(el => {
     el.addEventListener('change', () => el.form && el.form.requestSubmit());

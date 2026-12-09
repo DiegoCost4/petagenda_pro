@@ -9,7 +9,7 @@
 {%- if item.coberto_por_pacote and item.valor <= 0 -%}
   <span class="pill pill-brand no-dot"><i class="bi bi-ticket-perforated"></i>{{ 'Pacote' if item.is_ativo else 'Crédito devolvido' }}</span>
 {%- elif item.pago -%}
-  <span class="pill pill-ok no-dot"><i class="bi bi-check-circle-fill"></i>{{ 'Extra pago' if item.coberto_por_pacote else 'Pago' }}</span>
+  <span class="pill pill-ok no-dot"><i class="bi bi-check-circle-fill"></i>Pago{{ ' (extra)' if item.coberto_por_pacote }}</span>
 {%- elif not item.is_ativo or item.excluido_em -%}
   <span class="pill pill-neutral no-dot">Sem cobrança</span>
 {%- else -%}

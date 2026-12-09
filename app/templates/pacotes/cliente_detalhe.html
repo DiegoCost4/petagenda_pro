@@ -1,107 +1,116 @@
 {% extends 'base.html' %}
-{% block title %}Pacote {{ pacote_cliente.pet.nome }} - PetAgenda Pro{% endblock %}
+{% from 'components/ui.html' import package_state_pill, package_pay_pill, validity, credit_dots, status_pill %}
+{% block title %}Pacote {{ pacote_cliente.pet.nome }} · PetAgenda Pro{% endblock %}
+{% block topbar_title %}Pacote{% endblock %}
 {% block content %}
-<div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
-  <div>
-    <a href="{{ url_for('pacotes.index') }}" class="text-decoration-none subtle"><i class="bi bi-arrow-left"></i> Pacotes</a>
-    <h1 class="page-title h3 mt-2 mb-0">{{ pacote_cliente.pet.nome }}</h1>
-    <p class="subtle mb-0">{{ pacote_cliente.tutor.nome }} • {{ pacote_cliente.pacote.nome }}</p>
+{% set pc = pacote_cliente %}
+{% set fechado = pc.status in ['Encerrado', 'Cancelado'] %}
+<div class="page-head">
+  <div class="min-w-0">
+    <a href="{{ url_for('pacotes.index') }}" class="back-link"><i class="bi bi-arrow-left"></i>Pacotes</a>
+    <h1 class="page-title">{{ pc.pet.nome }} · {{ pc.pacote.nome }}</h1>
+    <p class="lead-text"><a href="{{ url_for('tutores.detalhe', tutor_id=pc.tutor_id) }}">{{ pc.tutor.nome }}</a> · {{ pc.pacote.servico.descricao }}</p>
   </div>
-  <div class="d-flex gap-2 flex-wrap">
-    <span class="badge text-bg-{{ pacote_cliente.badge_class }} rounded-pill fs-6 px-3 py-2">{{ pacote_cliente.status_operacional }}</span>
-    <a class="btn btn-outline-primary" href="{{ url_for('pacotes.cliente_editar', pacote_cliente_id=pacote_cliente.id) }}">Editar</a>
+  <div class="d-flex gap-2 align-items-center flex-wrap">
+    {{ package_state_pill(pc) }}{{ package_pay_pill(pc) }}
+    <a class="btn btn-light" href="{{ url_for('pacotes.cliente_editar', pacote_cliente_id=pc.id) }}"><i class="bi bi-pencil"></i>Editar</a>
   </div>
 </div>
 
-<div class="row g-3">
+<div class="row g-4">
   <div class="col-lg-7">
-    <div class="card card-soft p-3 p-md-4 mb-3">
-      <h2 class="h5 fw-bold mb-3">Saldo do pacote</h2>
-      <div class="row g-3">
-        <div class="col-6 col-md-3"><div class="bg-light rounded-4 p-3"><div class="subtle small">Total</div><div class="fw-bold fs-4">{{ pacote_cliente.quantidade_total }}</div></div></div>
-        <div class="col-6 col-md-3"><div class="bg-light rounded-4 p-3"><div class="subtle small">Consumidos</div><div class="fw-bold fs-4">{{ pacote_cliente.consumidos }}</div></div></div>
-        <div class="col-6 col-md-3"><div class="bg-light rounded-4 p-3"><div class="subtle small">Utilizáveis</div><div class="fw-bold fs-4 text-success">{{ pacote_cliente.saldo_utilizavel }}</div></div></div>
-        <div class="col-6 col-md-3"><div class="bg-light rounded-4 p-3"><div class="subtle small">Valor</div><div class="fw-bold fs-5">{{ pacote_cliente.valor|brl }}</div></div></div>
-      </div>
-      <div class="progress pacote-progress pacote-progress-lg mt-3"><div class="progress-bar" style="width: {{ pacote_cliente.progresso_percentual }}%"></div></div>
-      <div class="d-flex justify-content-between subtle small mt-2">
-        <span>{{ pacote_cliente.data_inicio.strftime('%d/%m/%Y') }}</span>
-        <span>{{ pacote_cliente.data_fim.strftime('%d/%m/%Y') }}</span>
-      </div>
-    </div>
+    <div class="gap-section">
+      <section class="panel">
+        <div class="panel-head"><h2 class="section-title">Créditos do ciclo</h2>{{ validity(pc.data_fim, fechado) }}</div>
+        <div class="facts facts-4 mb-3">
+          <div class="fact"><div class="fact-label">Total</div><div class="fact-value fs-4">{{ pc.quantidade_total }}</div></div>
+          <div class="fact"><div class="fact-label">Usados</div><div class="fact-value fs-4">{{ pc.consumidos }}</div></div>
+          <div class="fact"><div class="fact-label">Utilizáveis</div><div class="fact-value fs-4 text-success">{{ pc.saldo_utilizavel }}</div></div>
+          <div class="fact"><div class="fact-label">Expirados</div><div class="fact-value fs-4">{{ pc.creditos_expirados_atuais }}</div></div>
+        </div>
+        {{ credit_dots(pc.quantidade_total, pc.consumidos, fechado or pc.data_fim < hoje) }}
+        <div class="d-flex justify-content-between subtle small mt-2"><span>Início {{ pc.data_inicio.strftime('%d/%m/%Y') }}</span><span>Vencimento {{ pc.data_fim.strftime('%d/%m/%Y') }}</span></div>
+      </section>
 
-    <div class="card card-soft p-3 p-md-4">
-      <h2 class="h5 fw-bold mb-3">Consumo na agenda</h2>
-      {% if usos %}
-        {% for uso in usos %}
-          {% set agendamento = uso.agendamento %}
-          <a href="{{ url_for('agenda.detalhe', agendamento_id=agendamento.id) }}" class="text-decoration-none text-dark">
-            <div class="timeline-item">
-              <div class="d-flex justify-content-between gap-2">
-                <div>
-                  <div class="fw-bold">{{ agendamento.data.strftime('%d/%m/%Y') }} às {{ agendamento.hora_inicio }} - {{ agendamento.servicos_descricao }}</div>
-                  <div class="subtle small">{{ 'Excluído' if agendamento.excluido_em else agendamento.status }}{% if agendamento.is_ativo %} • 1 crédito consumido{% else %} • crédito devolvido{% endif %}</div>
-                </div>
-                <span class="badge text-bg-{{ agendamento.badge_class }} rounded-pill align-self-start">{{ agendamento.status }}</span>
-              </div>
-            </div>
+      <section class="panel panel-flush">
+        <div class="panel-head"><h2 class="section-title">Consumo na agenda</h2></div>
+        {% if usos %}
+        <div class="data-list mt-2">
+          {% for uso in usos %}{% set ag = uso.agendamento %}
+          <a class="data-row" href="{{ url_for('agenda.detalhe', agendamento_id=ag.id) }}">
+            <div class="min-w-0"><div class="title">{{ ag.data.strftime('%d/%m/%Y') }} · {{ ag.hora_inicio }} — {{ ag.servicos_descricao }}</div><div class="meta">{% if ag.is_ativo %}1 crédito consumido{% else %}Crédito devolvido{% endif %}</div></div>
+            <div class="end">{{ status_pill(ag.status, ag.excluido_em) }}</div>
           </a>
-        {% endfor %}
-      {% else %}
-        <div class="text-center py-5 subtle">Nenhum consumo registrado.</div>
-      {% endif %}
+          {% endfor %}
+        </div>
+        {% else %}<div class="px-4 pb-4"><p class="subtle mb-0">Nenhum consumo registrado.</p></div>{% endif %}
+      </section>
+
+      <section class="panel panel-flush">
+        <div class="panel-head"><h2 class="section-title">Ciclos do contrato</h2><span class="hint">{{ ciclos|length }} ciclo{{ 's' if ciclos|length != 1 }}</span></div>
+        <div class="data-list mt-2">
+          {% for ciclo in ciclos %}
+          <a class="data-row {{ 'bg-light' if ciclo.id == pc.id }}" href="{{ url_for('pacotes.cliente_detalhe', pacote_cliente_id=ciclo.id) }}" {% if ciclo.id == pc.id %}aria-current="page"{% endif %}>
+            <div class="min-w-0"><div class="title num">{{ ciclo.data_inicio.strftime('%d/%m/%Y') }} – {{ ciclo.data_fim.strftime('%d/%m/%Y') }}</div><div class="meta">{{ ciclo.consumidos }}/{{ ciclo.quantidade_total }} usados · {{ ciclo.creditos_expirados_atuais }} expirados</div></div>
+            <div class="end">{{ package_state_pill(ciclo) }}{{ package_pay_pill(ciclo) }}</div>
+          </a>
+          {% endfor %}
+        </div>
+      </section>
     </div>
   </div>
 
   <div class="col-lg-5">
-    <div class="card card-soft p-3 p-md-4 mb-3">
-      <h2 class="h5 fw-bold mb-3">Ciclos do contrato</h2>
-      {% for ciclo in ciclos %}
-      <a class="d-block py-2 border-bottom text-decoration-none" href="{{ url_for('pacotes.cliente_detalhe', pacote_cliente_id=ciclo.id) }}">
-        {{ ciclo.data_inicio.strftime('%d/%m/%Y') }} – {{ ciclo.data_fim.strftime('%d/%m/%Y') }} · {{ ciclo.status }} · {{ ciclo.consumidos }}/{{ ciclo.quantidade_total }} usados · {{ ciclo.creditos_expirados_atuais }} expirados
-      </a>
-      {% endfor %}
-    </div>
-    <div class="card card-soft p-3 p-md-4 mb-3">
-      <h2 class="h5 fw-bold mb-3">Dados do vínculo</h2>
-      <p class="mb-1"><strong>Serviço:</strong> {{ pacote_cliente.pacote.servico.descricao }}</p>
-      <p class="mb-1"><strong>Pagamento:</strong> {{ 'Pago' if pacote_cliente.pago else 'Pendente' }}</p>
-      <p class="mb-1"><strong>Forma:</strong> {{ pacote_cliente.forma_pagamento or '-' }}</p>
-      {% if pacote_cliente.pago and pacote_cliente.data_pagamento %}<p class="mb-1"><strong>Data:</strong> {{ pacote_cliente.data_pagamento.strftime('%d/%m/%Y') }}</p>{% endif %}
-      {% if not pacote_cliente.pago %}
-      <form method="post" action="{{ url_for('pacotes.cliente_pagar', pacote_cliente_id=pacote_cliente.id) }}" class="row g-2 mt-2">
-        <div class="col-sm-6"><label class="form-label">Data do pagamento</label><input class="form-control" type="date" name="data_pagamento" value="{{ hoje.isoformat() }}" required></div>
-        <div class="col-sm-6"><label class="form-label">Forma</label><select class="form-select" name="forma_pagamento" required>{% for forma in formas %}<option value="{{ forma }}">{{ forma }}</option>{% endfor %}</select></div>
-        <div class="col-12"><button class="btn btn-primary w-100">Marcar pacote como pago</button></div>
-      </form>
-      {% endif %}
-      <p class="mb-0"><strong>Observações:</strong><br>{{ pacote_cliente.observacoes or '-' }}</p>
-    </div>
-
-    <div class="card card-soft p-3 p-md-4">
-      <h2 class="h5 fw-bold mb-3">Ações</h2>
-      <div class="d-grid gap-2">
-        {% if pacote_cliente.saldo_utilizavel > 0 %}<a class="btn btn-primary" href="{{ url_for('agenda.novo', pacote_cliente_id=pacote_cliente.id) }}"><i class="bi bi-calendar-plus me-1"></i>Agendar com este pacote</a>{% endif %}
-        {% if pacote_cliente.status == 'Ativo' and pacote_cliente.data_inicio <= hoje <= pacote_cliente.data_fim %}
-        {% if not pacote_cliente.proximo_ciclo %}<form method="post" action="{{ url_for('pacotes.renovar', pacote_cliente_id=pacote_cliente.id) }}" data-confirm="Registrar a renovação antecipada? Os {{ pacote_cliente.saldo }} crédito(s) atuais permanecerão disponíveis até {{ pacote_cliente.data_fim.strftime('%d/%m/%Y') }}. Novo ciclo: {{ pacote_cliente.quantidade_total }} crédito(s), de {{ novo_inicio.strftime('%d/%m/%Y') }} a {{ novo_fim.strftime('%d/%m/%Y') }}.">
-          <input type="hidden" name="decisao" value="Aprovada"><input type="hidden" name="antecipada" value="1">
-          <button class="btn btn-outline-primary w-100">Renovar pacote antecipadamente</button>
-        </form>{% endif %}
-        {% endif %}
-        <a class="btn btn-light" href="{{ url_for('pets.detalhe', pet_id=pacote_cliente.pet_id) }}"><i class="bi bi-heart me-1"></i>Abrir pet</a>
-        {% if pacote_cliente.status == 'Ativo' %}
-        <form method="post" action="{{ url_for('pacotes.cliente_encerrar', pacote_cliente_id=pacote_cliente.id) }}" data-confirm="Encerrar este pacote?">
-          <button class="btn btn-outline-danger w-100">Encerrar pacote</button>
-        </form>
-        {% endif %}
-        {% if not usos %}
-        <form method="post" action="{{ url_for('pacotes.cliente_excluir', pacote_cliente_id=pacote_cliente.id) }}" data-confirm="Cancelar este pacote e preservar seu histórico?">
-          <button class="btn btn-outline-danger w-100"><i class="bi bi-x-circle me-1"></i>Cancelar pacote</button>
-        </form>
+    <div class="gap-section">
+      <section class="panel" id="pagamento">
+        <div class="panel-head"><h2 class="section-title">Pagamento do pacote</h2></div>
+        <div class="d-flex justify-content-between align-items-baseline mb-3"><span class="subtle">Valor</span><strong class="fs-4">{{ pc.valor|brl }}</strong></div>
+        {% if pc.pago %}
+          <div class="notice notice-ok"><i class="bi bi-check-circle-fill"></i><div><strong>Pago</strong> · {{ pc.forma_pagamento or 'forma não informada' }}{% if pc.data_pagamento %} · {{ pc.data_pagamento.strftime('%d/%m/%Y') }}{% endif %}</div></div>
         {% else %}
-        <div class="small subtle">Pacotes com consumo registrado nao podem ser excluidos.</div>
+          {% if fechado %}<div class="notice notice-info mb-3"><i class="bi bi-info-circle"></i><div>O ciclo está {{ pc.status|lower }}. Registrar o pagamento não reabre o pacote.</div></div>{% endif %}
+          <form method="post" action="{{ url_for('pacotes.cliente_pagar', pacote_cliente_id=pc.id) }}" class="vstack gap-3">
+            <fieldset>
+              <legend class="form-label">Forma</legend>
+              <div class="d-flex flex-wrap gap-2">
+                {% for forma in formas %}
+                  <input class="chip-check" type="radio" name="forma_pagamento" id="pf{{ loop.index }}" value="{{ forma }}" {% if loop.first %}checked{% endif %} required>
+                  <label class="chip" for="pf{{ loop.index }}">{{ forma }}</label>
+                {% endfor %}
+              </div>
+            </fieldset>
+            <div><label class="form-label" for="data_pagamento">Data do pagamento</label><input class="form-control" id="data_pagamento" type="date" name="data_pagamento" value="{{ hoje.isoformat() }}" required></div>
+            <button class="btn btn-primary btn-lg w-100"><i class="bi bi-cash-coin"></i>Marcar pacote como pago</button>
+          </form>
         {% endif %}
-      </div>
+        {% if pc.observacoes %}<p class="mt-3 mb-0"><strong>Observações:</strong><br>{{ pc.observacoes }}</p>{% endif %}
+      </section>
+
+      <section class="panel">
+        <div class="panel-head"><h2 class="section-title">Ações</h2></div>
+        <div class="d-grid gap-2">
+          {% if pc.saldo_utilizavel > 0 %}<a class="btn btn-primary" href="{{ url_for('agenda.novo', pacote_cliente_id=pc.id) }}"><i class="bi bi-calendar-plus"></i>Agendar com este pacote</a>{% endif %}
+          {% if pc.status == 'Ativo' and pc.data_inicio <= hoje <= pc.data_fim and not pc.proximo_ciclo %}
+          <form method="post" action="{{ url_for('pacotes.renovar', pacote_cliente_id=pc.id) }}" data-confirm-title="Renovar antecipadamente?" data-confirm-ok="Renovar" data-confirm="Os {{ pc.saldo }} crédito(s) atuais permanecerão disponíveis até {{ pc.data_fim.strftime('%d/%m/%Y') }}. Novo ciclo: {{ pc.quantidade_total }} crédito(s), de {{ novo_inicio.strftime('%d/%m/%Y') }} a {{ novo_fim.strftime('%d/%m/%Y') }}.">
+            <input type="hidden" name="decisao" value="Aprovada"><input type="hidden" name="antecipada" value="1">
+            <button class="btn btn-outline-primary w-100"><i class="bi bi-arrow-repeat"></i>Renovar pacote antecipadamente</button>
+          </form>
+          {% endif %}
+          <a class="btn btn-light" href="{{ url_for('pets.detalhe', pet_id=pc.pet_id) }}"><i class="bi bi-heart"></i>Abrir pet</a>
+          {% if pc.status == 'Ativo' %}
+          <form method="post" action="{{ url_for('pacotes.cliente_encerrar', pacote_cliente_id=pc.id) }}" data-confirm-title="Encerrar pacote?" data-confirm-variant="danger" data-confirm-ok="Encerrar" data-confirm="Os créditos restantes ({{ pc.saldo }}) deixam de poder ser usados. O histórico e o pagamento são preservados.">
+            <button class="btn btn-outline-danger w-100">Encerrar pacote</button>
+          </form>
+          {% endif %}
+          {% if not usos %}
+          <form method="post" action="{{ url_for('pacotes.cliente_excluir', pacote_cliente_id=pc.id) }}" data-confirm-title="Cancelar pacote?" data-confirm-variant="danger" data-confirm-ok="Cancelar pacote" data-confirm="O pacote será cancelado e seu histórico preservado.">
+            <button class="btn btn-outline-danger w-100"><i class="bi bi-x-circle"></i>Cancelar pacote</button>
+          </form>
+          {% else %}
+          <p class="small subtle mb-0">Pacotes com consumo registrado não podem ser cancelados.</p>
+          {% endif %}
+        </div>
+      </section>
     </div>
   </div>
 </div>

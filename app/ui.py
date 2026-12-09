@@ -52,6 +52,14 @@ def data_curta(value):
     return f"{value.day:02d} {MESES_CURTOS[value.month - 1]}" if value else "-"
 
 
+def duracao(minutes):
+    minutes = int(minutes or 0)
+    h, m = divmod(minutes, 60)
+    if h and m:
+        return f"{h}h{m:02d}"
+    return f"{h}h" if h else f"{m}min"
+
+
 def dias_ate(value, hoje=None):
     if not value:
         return None
@@ -74,6 +82,7 @@ def register_ui(app):
     app.add_template_filter(data_extenso, "data_extenso")
     app.add_template_filter(data_curta, "data_curta")
     app.add_template_filter(dias_ate, "dias_ate")
+    app.add_template_filter(duracao, "duracao")
     app.jinja_env.globals.update(
         PROXIMO_STATUS=PROXIMO_STATUS,
         DIAS_CURTOS=DIAS_CURTOS,

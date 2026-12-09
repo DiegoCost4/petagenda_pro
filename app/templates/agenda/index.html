@@ -1,94 +1,132 @@
 {% extends 'base.html' %}
-{% block title %}Agenda - PetAgenda Pro{% endblock %}
+{% from 'components/ui.html' import appointment_card, status_pill, empty_state %}
+{% block title %}Agenda · PetAgenda Pro{% endblock %}
+{% block topbar_title %}Agenda{% endblock %}
 {% block content %}
-<div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3 holiday-module-heading holiday-module-heading--agenda">
+{% set iso = data_ref.strftime('%Y-%m-%d') %}
+<div class="page-head holiday-module-heading holiday-module-heading--agenda">
   <div>
-    <h1 class="page-title h3 mb-1">Agenda</h1>
-    <p class="subtle mb-0">{{ data_ref.strftime('%d/%m/%Y') }}</p>
+    <div class="eyebrow">{{ 'Hoje' if data_ref == hoje else ('Amanhã' if (data_ref - hoje).days == 1 else ('Ontem' if (data_ref - hoje).days == -1 else 'Agenda')) }}</div>
+    <h1 class="page-title">{{ data_ref|data_extenso }}</h1>
+    <p class="lead-text">
+      {% if excluidos %}Agendamentos excluídos desta data (somente consulta).
+      {% else %}{{ total_ativos }} atendimento{{ 's' if total_ativos != 1 }} ativo{{ 's' if total_ativos != 1 }}{% if janelas %} · {{ janelas|length }} janela{{ 's' if janelas|length != 1 }} livre{{ 's' if janelas|length != 1 }}{% endif %}{% if a_receber %} · <span class="text-warning fw-semibold">{{ a_receber|length }} a receber</span>{% endif %}{% endif %}
+    </p>
   </div>
-  <div class="d-flex gap-2 flex-wrap"><a class="btn btn-light" href="{{ url_for('agenda.index', data=data_ref.strftime('%Y-%m-%d'), excluidos='' if excluidos else '1') }}">{{ 'Voltar à agenda' if excluidos else 'Ver excluídos' }}</a><a class="btn btn-primary" href="{{ url_for('agenda.novo', data=data_ref.strftime('%Y-%m-%d')) }}"><i class="bi bi-plus-lg me-1"></i>Novo agendamento</a></div>
+  <div class="page-actions">
+    <div class="date-nav">
+      <a class="icon-btn" href="{{ url_for('agenda.index', data=ontem.strftime('%Y-%m-%d'), excluidos='1' if excluidos else '') }}" aria-label="Dia anterior"><i class="bi bi-chevron-left"></i></a>
+      {% if data_ref != hoje %}<a class="btn btn-light" href="{{ url_for('agenda.index', excluidos='1' if excluidos else '') }}">Hoje</a>{% endif %}
+      <form method="get" class="date-picker btn btn-light" aria-label="Escolher data">
+        {% if excluidos %}<input type="hidden" name="excluidos" value="1">{% endif %}
+        <i class="bi bi-calendar3"></i><span class="d-none d-sm-inline">Escolher data</span>
+        <input type="date" name="data" value="{{ iso }}" data-autosubmit aria-label="Data da agenda">
+      </form>
+      <a class="icon-btn" href="{{ url_for('agenda.index', data=amanha.strftime('%Y-%m-%d'), excluidos='1' if excluidos else '') }}" aria-label="Próximo dia"><i class="bi bi-chevron-right"></i></a>
+    </div>
+    <a class="btn btn-primary d-none d-md-inline-flex d-lg-none" href="{{ url_for('agenda.novo', data=iso) }}"><i class="bi bi-plus-lg"></i>Agendar neste dia</a>
+  </div>
 </div>
 
-<div class="card card-soft p-3 p-md-4 mb-3">
-  <form class="row g-2 align-items-end">
-    {% if excluidos %}<input type="hidden" name="excluidos" value="1">{% endif %}
-    <div class="col-12 col-md-4">
-      <label class="form-label">Data</label>
-      <input class="form-control" type="date" name="data" value="{{ data_ref.strftime('%Y-%m-%d') }}">
-    </div>
-    <div class="col-12 col-md-4">
-      <label class="form-label">Status</label>
-      <select class="form-select" name="status">
-        <option value="">Todos</option>
-        {% for opt in status_options %}<option value="{{ opt }}" {% if status == opt %}selected{% endif %}>{{ opt }}</option>{% endfor %}
-      </select>
-    </div>
-    <div class="col-12 col-md-4 d-flex gap-2">
-      <button class="btn btn-outline-primary flex-fill"><i class="bi bi-search"></i> Filtrar</button>
-      <a class="btn btn-light" href="{{ url_for('agenda.index', data=ontem.strftime('%Y-%m-%d'), excluidos='1' if excluidos else '') }}"><i class="bi bi-chevron-left"></i></a>
-      <a class="btn btn-light" href="{{ url_for('agenda.index', data=amanha.strftime('%Y-%m-%d'), excluidos='1' if excluidos else '') }}"><i class="bi bi-chevron-right"></i></a>
-    </div>
-  </form>
-</div>
+<nav class="week-strip" aria-label="Dias da semana">
+  {% for dia in semana %}
+    {% set n = por_dia.get(dia, 0) %}
+    <a href="{{ url_for('agenda.index', data=dia.strftime('%Y-%m-%d'), excluidos='1' if excluidos else '') }}"
+       class="week-day {{ 'active' if dia == data_ref }} {{ 'is-today' if dia == hoje }} {{ 'is-closed' if dia.weekday() not in dias_abertos }}"
+       {% if dia == data_ref %}aria-current="date"{% endif %} aria-label="{{ dia|data_extenso }}: {{ n }} atendimentos">
+      <span class="wd">{{ DIAS_CURTOS[dia.weekday()] }}</span>
+      <span class="dn">{{ dia.day }}</span>
+      <span class="dc">{% if dia.weekday() not in dias_abertos %}fechado{% else %}{{ n }} atend.{% endif %}</span>
+    </a>
+  {% endfor %}
+</nav>
 
-<div class="row g-3">
+<div class="row g-4">
   <div class="col-lg-8">
-    <div class="card card-soft p-3 p-md-4 holiday-panel holiday-panel--module">
-      <h2 class="h5 fw-bold mb-3 holiday-panel-title holiday-panel-title--sprig">{{ 'Agendamentos excluídos' if excluidos else 'Atendimentos do dia' }}</h2>
+    <div class="d-flex align-items-center justify-content-between gap-2 mb-3 flex-wrap">
+      <div class="chip-row" role="navigation" aria-label="Filtrar por status">
+        <a class="chip {{ 'active' if not status }}" href="{{ url_for('agenda.index', data=iso, excluidos='1' if excluidos else '') }}">Todos <span class="count">{{ total_dia }}</span></a>
+        {% for opt in status_options if contagem_status.get(opt) %}
+          <a class="chip {{ 'active' if status == opt }}" href="{{ url_for('agenda.index', data=iso, status=opt, excluidos='1' if excluidos else '') }}">{{ opt }} <span class="count">{{ contagem_status.get(opt) }}</span></a>
+        {% endfor %}
+      </div>
+      <a class="btn btn-sm btn-ghost" href="{{ url_for('agenda.index', data=iso, excluidos='' if excluidos else '1') }}">
+        {% if excluidos %}<i class="bi bi-arrow-left"></i>Voltar à agenda{% else %}<i class="bi bi-archive"></i>Ver excluídos{% endif %}
+      </a>
+    </div>
+
+    {% if excluidos %}
       {% if agendamentos %}
-        <div class="vstack gap-3">
-          {% for item in agendamentos %}
-            <a href="{{ url_for('agenda.detalhe', agendamento_id=item.id) }}" class="text-decoration-none text-dark">
-              <div class="appointment-row bg-light rounded-4 p-3 d-flex justify-content-between gap-3 align-items-center">
-                <div>
-                  <div class="fw-bold fs-5">{{ item.hora_inicio }} - {{ item.hora_fim }}</div>
-                  <div class="fw-semibold">{{ item.pet.nome }} <span class="subtle fw-normal">({{ item.pet.porte }})</span></div>
-                  <div class="subtle small">
-                    {{ item.tutor.nome }} • {{ item.servicos_descricao }} •
-                    {% if item.coberto_por_pacote %}
-                      <span class="text-success fw-semibold"><i class="bi bi-ticket-perforated"></i> Pacote</span>{% if item.valor > 0 %} + {{ item.valor|brl }}{% endif %}
-                    {% else %}
-                      {{ item.valor|brl }}
-                    {% endif %}
-                  </div>
-                </div>
-                <div class="text-end">
-                  <span class="badge text-bg-{{ 'dark' if item.excluido_em else item.badge_class }} rounded-pill">{{ 'Excluído' if item.excluido_em else item.status }}</span>
-                  {% if item.coberto_por_pacote %}
-                    <div class="small {{ 'text-success' if item.is_ativo else 'text-muted' }} mt-1">{{ 'Crédito usado' if item.is_ativo else 'Crédito devolvido' }}</div>
-                    {% if item.valor > 0 %}
-                      <div class="small {{ 'text-success' if item.pago else 'text-warning' }}">{{ 'Extra pago' if item.pago else 'Extra pendente' }}</div>
-                    {% endif %}
-                  {% elif item.pago %}
-                    <div class="small text-success mt-1"><i class="bi bi-check-circle"></i> Pago</div>
-                  {% else %}
-                    <div class="small text-muted mt-1">Pendente</div>
-                  {% endif %}
-                </div>
-              </div>
+        <div class="schedule">{% for item in agendamentos %}{{ appointment_card(item) }}{% endfor %}</div>
+      {% else %}
+        <div class="panel">{{ empty_state('bi-archive', 'Nenhum agendamento excluído nesta data', 'Itens excluídos ficam guardados aqui para auditoria, com pagamento e vínculo de pacote preservados.') }}</div>
+      {% endif %}
+    {% elif linha %}
+      <div class="schedule holiday-panel holiday-panel--module" style="background:transparent;box-shadow:none">
+        {% for kind, hora, obj in linha %}
+          {% if kind == 'ag' %}
+            {{ appointment_card(obj) }}
+          {% elif kind == 'livre' %}
+            <a class="slot-free" href="{{ url_for('agenda.novo', data=iso, hora_inicio=obj.inicio) }}" aria-label="Agendar às {{ obj.inicio }}">
+              <span><span class="slot-time fw-bold">{{ obj.inicio }} – {{ obj.fim }}</span> <span class="fw-normal text-muted">· livre por {{ obj.minutos|duracao }}</span></span>
+              <span class="slot-cta"><i class="bi bi-plus-lg"></i>Agendar</span>
             </a>
+          {% elif kind == 'bloqueio' %}
+            <div class="slot-block"><i class="bi bi-slash-circle"></i><span class="num">{{ obj.hora_inicio }} – {{ obj.hora_fim }}</span><span class="fw-normal">Bloqueado · {{ obj.motivo }}</span></div>
+          {% elif kind == 'agora' %}
+            <div class="now-line" aria-label="Agora, {{ hora }}">Agora · {{ hora }}</div>
+          {% endif %}
+        {% endfor %}
+      </div>
+    {% else %}
+      <div class="panel holiday-empty holiday-empty--snow">
+        {% if status %}
+          {{ empty_state('bi-funnel', 'Nenhum atendimento com status “' ~ status ~ '”', 'Remova o filtro para ver o dia completo.') }}
+        {% elif data_ref.weekday() not in dias_abertos %}
+          {{ empty_state('bi-moon-stars', 'Pet shop fechado neste dia', 'Ajuste o horário de funcionamento em Configurações, se necessário.') }}
+        {% else %}
+          {{ empty_state('bi-calendar-heart', 'Agenda livre', 'Nenhum atendimento nesta data.', url_for('agenda.novo', data=iso), 'Novo agendamento') }}
+        {% endif %}
+      </div>
+    {% endif %}
+  </div>
+
+  <aside class="col-lg-4">
+    <div class="gap-section">
+      {% if not excluidos %}
+      <section class="panel">
+        <div class="panel-head"><h2 class="section-title">Resumo do dia</h2></div>
+        <div class="facts">
+          <div class="fact"><div class="fact-label">Ativos</div><div class="fact-value">{{ total_ativos }}</div></div>
+          <div class="fact"><div class="fact-label">Tempo livre</div><div class="fact-value">{{ janelas|sum(attribute='minutos')|duracao }}</div></div>
+          <div class="fact"><div class="fact-label">Em curso</div><div class="fact-value">{{ contagem_status.get('Em atendimento', 0) + contagem_status.get('Pronto', 0) }}</div></div>
+          <div class="fact"><div class="fact-label">Cancelados</div><div class="fact-value">{{ contagem_status.get('Cancelado', 0) + contagem_status.get('Faltou', 0) }}</div></div>
+        </div>
+      </section>
+      {% if a_receber %}
+      <section class="panel">
+        <div class="panel-head"><h2 class="section-title">A receber</h2><span class="pill pill-warn no-dot">{{ a_receber|length }}</span></div>
+        <div class="data-list">
+          {% for item in a_receber %}
+          <a class="data-row" href="{{ url_for('agenda.detalhe', agendamento_id=item.id) }}#pagamento">
+            <div class="min-w-0"><div class="title">{{ item.pet.nome }}</div><div class="meta">{{ item.hora_inicio }} · {{ item.tutor.nome }}</div></div>
+            <div class="end"><strong class="num">{{ item.valor|brl }}</strong></div>
+          </a>
           {% endfor %}
         </div>
-      {% else %}
-        <div class="text-center py-5 subtle holiday-empty holiday-empty--snow">Nenhum agendamento nesta data.</div>
+      </section>
       {% endif %}
-    </div>
-  </div>
-  <div class="col-lg-4">
-    <div class="card card-soft p-3 p-md-4">
-      <h2 class="h5 fw-bold mb-3">Bloqueios do dia</h2>
-      {% if bloqueios %}
+      {% endif %}
+      <section class="panel">
+        <div class="panel-head"><h2 class="section-title">Bloqueios do dia</h2></div>
         {% for b in bloqueios %}
-          <div class="bg-light rounded-4 p-3 mb-2">
-            <div class="fw-bold">{{ b.hora_inicio }} - {{ b.hora_fim }}</div>
-            <div class="subtle small">{{ b.motivo }}</div>
-          </div>
+          <div class="tile mb-2"><div class="fw-bold num">{{ b.hora_inicio }} – {{ b.hora_fim }}</div><div class="subtle small">{{ b.motivo }}</div></div>
+        {% else %}
+          <p class="subtle">Nenhum bloqueio nesta data.</p>
         {% endfor %}
-      {% else %}
-        <p class="subtle">Nenhum bloqueio nesta data.</p>
-      {% endif %}
-      <a href="{{ url_for('configuracoes.index') }}" class="btn btn-outline-primary w-100">Gerenciar bloqueios</a>
+        <a href="{{ url_for('configuracoes.index') }}" class="btn btn-light w-100"><i class="bi bi-slash-circle"></i>Gerenciar bloqueios</a>
+      </section>
     </div>
-  </div>
+  </aside>
 </div>
 {% endblock %}

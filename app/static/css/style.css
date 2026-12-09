@@ -609,7 +609,7 @@ a.data-row:hover, .data-row.is-link:hover { background: var(--surface-2); color:
 }
 .appt::before { content: ""; position: absolute; left: 0; top: 12px; bottom: 12px; width: 4px; border-radius: 0 4px 4px 0; background: var(--st, var(--line-strong)); }
 .appt:hover { border-color: var(--line-strong); }
-.appt-time { display: flex; flex-direction: column; align-items: flex-start; padding-left: 6px; font-variant-numeric: tabular-nums; }
+.appt-time { overflow-wrap: normal; white-space: nowrap; display: flex; flex-direction: column; align-items: flex-start; padding-left: 6px; font-variant-numeric: tabular-nums; }
 .appt-time .start { font-size: var(--text-lg); font-weight: 800; line-height: 1.2; color: var(--ink-900); }
 .appt-time .end { font-size: var(--text-sm); color: var(--ink-500); }
 .appt-main { min-width: 0; display: flex; flex-direction: column; gap: 6px; }
@@ -790,6 +790,7 @@ a.data-row:hover, .data-row.is-link:hover { background: var(--surface-2); color:
 .mini-table td.num, .mini-table th.num { text-align: right; font-variant-numeric: tabular-nums; }
 
 /* ---------- 7. Utilitários e compatibilidade ---------- */
+.fact-label, .kpi-label, .stat-label, .form-label, .eyebrow, .pill, .chip, .btn { overflow-wrap: normal; word-break: normal; }
 .bg-light { background-color: var(--surface-2) !important; }
 .rounded-4 { border-radius: var(--radius) !important; }
 .text-success { color: var(--ok-700) !important; }
@@ -811,7 +812,10 @@ a.data-row:hover, .data-row.is-link:hover { background: var(--surface-2); color:
   .app-main .row > *, .app-main .d-flex > * { min-width: 0; }
   .page-title, .page-title.h2, .page-title.h3 { font-size: var(--text-xl); }
   .panel, .card-soft.p-3, .card-soft.p-4 { padding: var(--space-4) !important; }
-  .appt { grid-template-columns: 54px minmax(0, 1fr); padding-right: var(--space-3); }
+  .appt { grid-template-columns: 50px minmax(0, 1fr); gap: var(--space-2); padding-right: var(--space-3); }
+  .appt-time { padding-left: 4px; }
+  .appt-time .start { font-size: var(--text-md); }
+  .fact-label { overflow-wrap: normal; }
   .week-day { min-height: 56px; }
   .week-day .dc { display: none; }
   .page-actions { width: 100%; }
