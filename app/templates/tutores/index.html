@@ -1,48 +1,57 @@
 {% extends 'base.html' %}
-{% block title %}Tutores - PetAgenda Pro{% endblock %}
+{% from 'components/ui.html' import empty_state %}
+{% block title %}Clientes · PetAgenda Pro{% endblock %}
+{% block topbar_title %}Clientes{% endblock %}
 {% block content %}
-<div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3 holiday-module-heading holiday-module-heading--tutors">
+<div class="page-head holiday-module-heading holiday-module-heading--tutors">
   <div>
-    <h1 class="page-title h3 mb-1">Tutores</h1>
-    <p class="subtle mb-0">Clientes responsáveis pelos pets.</p>
+    <h1 class="page-title">Clientes</h1>
+    <p class="lead-text">{{ tutores|length }} tutor{{ 'es' if tutores|length != 1 }}{{ ' encontrados' if q }} · busque por nome, telefone ou pelo nome do pet.</p>
   </div>
-  <a class="btn btn-primary" href="{{ url_for('tutores.novo') }}"><i class="bi bi-plus-lg me-1"></i>Novo tutor</a>
+  <div class="page-actions">
+    <a class="btn btn-light" href="{{ url_for('pets.index') }}"><i class="bi bi-heart"></i>Ver pets</a>
+    <a class="btn btn-primary" href="{{ url_for('tutores.novo') }}"><i class="bi bi-person-plus"></i>Novo tutor</a>
+  </div>
 </div>
 
-<div class="card card-soft p-3 p-md-4 holiday-list-panel">
-  <form class="row g-2 mb-3">
-    <div class="col">
-      <input class="form-control" name="q" value="{{ q }}" placeholder="Buscar por nome, telefone ou e-mail">
-    </div>
-    <div class="col-auto">
-      <button class="btn btn-outline-primary"><i class="bi bi-search"></i></button>
-    </div>
-  </form>
+<form class="d-flex flex-wrap gap-2 align-items-center mb-3" role="search">
+  <div class="search-field flex-grow-1" style="min-width:240px;max-width:520px">
+    <i class="bi bi-search"></i>
+    <input class="form-control" type="search" name="q" value="{{ q }}" placeholder="Nome do tutor, telefone ou pet" aria-label="Buscar clientes" autocomplete="off">
+  </div>
+  <input type="hidden" name="mostrar" value="{{ mostrar }}">
+  <button class="btn btn-light">Buscar</button>
+  <div class="segmented ms-md-auto" role="navigation" aria-label="Situação">
+    <a class="{{ 'active' if mostrar == 'ativos' }}" href="{{ url_for('tutores.index', q=q) }}">Ativos</a>
+    <a class="{{ 'active' if mostrar != 'ativos' }}" href="{{ url_for('tutores.index', q=q, mostrar='todos') }}">Todos</a>
+  </div>
+</form>
+
+<div class="panel panel-flush holiday-list-panel">
   {% if tutores %}
-    <div class="table-responsive table-card">
-      <div class="grid-scroll">
-        <table class="table table-hover align-middle">
-          <thead class="table-light">
-            <tr><th>Nome</th><th>Telefone</th><th>Pets</th><th>Status</th><th></th></tr>
-          </thead>
-          <tbody>
-            {% for tutor in tutores %}
-              <tr>
-                <td class="fw-semibold">{{ tutor.nome }}</td>
-                <td>{{ tutor.telefone }}</td>
-                <td>{{ tutor.pets|length }}</td>
-                <td><span class="badge rounded-pill text-bg-{{ 'success' if tutor.ativo else 'secondary' }}">{{ 'Ativo' if tutor.ativo else 'Inativo' }}</span></td>
-                <td class="text-end">
-                  <a class="btn btn-sm btn-light" href="{{ url_for('tutores.detalhe', tutor_id=tutor.id) }}">Abrir</a>
-                </td>
-              </tr>
-            {% endfor %}
-          </tbody>
-        </table>
+  <div class="data-list">
+    {% for tutor in tutores %}
+    {% set ultima = ultima_visita.get(tutor.id) %}
+    {% set proxima = proxima_visita.get(tutor.id) %}
+    {% set pac = pacotes_ativos.get(tutor.id, 0) %}
+    <a class="data-row client-row" href="{{ url_for('tutores.detalhe', tutor_id=tutor.id) }}">
+      <span class="avatar-initials" style="width:44px;height:44px" aria-hidden="true">{{ tutor.nome|initials }}</span>
+      <div class="min-w-0">
+        <div class="title">{{ tutor.nome }} {% if not tutor.ativo %}<span class="pill pill-neutral ms-1">Inativo</span>{% endif %}</div>
+        <div class="meta">{{ tutor.telefone }}{% if tutor.bairro %} · {{ tutor.bairro }}{% endif %}</div>
+        {% if tutor.pets %}<div class="pet-tags mt-1">{% for pet in tutor.pets if pet.ativo %}<span class="pet-tag"><i class="bi bi-heart-fill text-success" style="font-size:.6rem"></i>{{ pet.nome }}</span>{% endfor %}</div>{% endif %}
       </div>
-    </div>
+      <div class="end">
+        {% if pac %}<span class="pill pill-brand no-dot"><i class="bi bi-ticket-perforated"></i>{{ pac }} pacote{{ 's' if pac != 1 }}</span>{% endif %}
+        {% if proxima %}<span class="small text-success fw-semibold">Volta {{ proxima.strftime('%d/%m') }}</span>
+        {% elif ultima %}{% set dias = (hoje - ultima).days %}<span class="small {{ 'text-warning fw-semibold' if dias > 60 else 'subtle' }}">{{ 'Hoje' if dias == 0 else ('Há ' ~ dias ~ ' dia' ~ ('s' if dias != 1 else '')) }}</span>
+        {% else %}<span class="small subtle">Sem atendimentos</span>{% endif %}
+      </div>
+    </a>
+    {% endfor %}
+  </div>
   {% else %}
-    <div class="text-center py-5 subtle holiday-empty holiday-empty--sprig">Nenhum tutor encontrado.</div>
+    <div class="holiday-empty holiday-empty--sprig">{{ empty_state('bi-people', 'Nenhum cliente encontrado', 'Confira a grafia ou busque pelo nome do pet.' if q else 'Cadastre o primeiro tutor para começar.', url_for('tutores.novo'), 'Novo tutor') }}</div>
   {% endif %}
 </div>
 {% endblock %}

@@ -1,8 +1,10 @@
 from flask import Blueprint, render_template, request, redirect, url_for, flash
 from flask_login import login_required
-from sqlalchemy import or_
+from datetime import date
+from sqlalchemy import or_, func
+from sqlalchemy.orm import selectinload, joinedload
 from app.extensions import db
-from app.models import Tutor, PacoteCliente, Hospedagem
+from app.models import Tutor, Pet, PacoteCliente, Hospedagem, Agendamento, AgendamentoServico, UsoPacote
 
 bp = Blueprint("tutores", __name__, url_prefix="/tutores")
 
@@ -11,12 +13,37 @@ bp = Blueprint("tutores", __name__, url_prefix="/tutores")
 @login_required
 def index():
     q = request.args.get("q", "").strip()
-    query = Tutor.query
+    mostrar = request.args.get("mostrar", "ativos")
+    query = Tutor.query.options(selectinload(Tutor.pets))
     if q:
         like = f"%{q}%"
-        query = query.filter(or_(Tutor.nome.ilike(like), Tutor.telefone.ilike(like), Tutor.email.ilike(like)))
+        query = query.filter(or_(
+            Tutor.nome.ilike(like), Tutor.telefone.ilike(like), Tutor.email.ilike(like),
+            Tutor.pets.any(Pet.nome.ilike(like)),
+        ))
+    if mostrar == "ativos":
+        query = query.filter(Tutor.ativo.is_(True))
     tutores = query.order_by(Tutor.nome).all()
-    return render_template("tutores/index.html", tutores=tutores, q=q)
+    hoje = date.today()
+    ultima_visita = dict(
+        db.session.query(Agendamento.tutor_id, func.max(Agendamento.data))
+        .filter(Agendamento.excluido_em.is_(None), Agendamento.status.notin_(["Cancelado", "Faltou"]), Agendamento.data <= hoje)
+        .group_by(Agendamento.tutor_id).all()
+    )
+    proxima_visita = dict(
+        db.session.query(Agendamento.tutor_id, func.min(Agendamento.data))
+        .filter(Agendamento.excluido_em.is_(None), Agendamento.status.notin_(["Cancelado", "Faltou"]), Agendamento.data > hoje)
+        .group_by(Agendamento.tutor_id).all()
+    )
+    pacotes_ativos = dict(
+        db.session.query(PacoteCliente.tutor_id, func.count(PacoteCliente.id))
+        .filter(PacoteCliente.status == "Ativo", PacoteCliente.data_inicio <= hoje, PacoteCliente.data_fim >= hoje)
+        .group_by(PacoteCliente.tutor_id).all()
+    )
+    return render_template(
+        "tutores/index.html", tutores=tutores, q=q, mostrar=mostrar, hoje=hoje,
+        ultima_visita=ultima_visita, proxima_visita=proxima_visita, pacotes_ativos=pacotes_ativos,
+    )
 
 
 @bp.route("/novo", methods=["GET", "POST"])
@@ -48,12 +75,19 @@ def detalhe(tutor_id):
     tutor = db.get_or_404(Tutor, tutor_id)
     pacotes_cliente = (
         PacoteCliente.query
+        .options(selectinload(PacoteCliente.usos).joinedload(UsoPacote.agendamento), joinedload(PacoteCliente.pacote), joinedload(PacoteCliente.pet))
         .filter_by(tutor_id=tutor.id)
         .order_by(PacoteCliente.status, PacoteCliente.data_fim.desc())
         .all()
     )
     hospedagens = Hospedagem.query.filter_by(tutor_id=tutor.id).order_by(Hospedagem.entrada.desc()).all()
-    return render_template("tutores/detalhe.html", tutor=tutor, pacotes_cliente=pacotes_cliente, hospedagens=hospedagens)
+    historico = (
+        Agendamento.query.filter(Agendamento.tutor_id == tutor.id, Agendamento.excluido_em.is_(None))
+        .options(joinedload(Agendamento.pet), selectinload(Agendamento.servicos_itens).joinedload(AgendamentoServico.servico),
+                 joinedload(Agendamento.servico), joinedload(Agendamento.pacote_uso))
+        .order_by(Agendamento.data.desc(), Agendamento.hora_inicio.desc()).limit(30).all()
+    )
+    return render_template("tutores/detalhe.html", tutor=tutor, pacotes_cliente=pacotes_cliente, hospedagens=hospedagens, historico=historico, hoje=date.today())
 
 
 @bp.route("/<int:tutor_id>/editar", methods=["GET", "POST"])

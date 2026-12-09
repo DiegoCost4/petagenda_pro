@@ -1,0 +1,113 @@
+{#- Componentes reutilizáveis do Design System. Veja docs/02-DESIGN-SYSTEM.md -#}
+
+{% macro status_pill(status, excluido=False, size='') -%}
+<span class="pill status {{ status|status_class(excluido) }} {{ 'pill-lg' if size == 'lg' else '' }}">{{ 'Excluído' if excluido else status }}</span>
+{%- endmacro %}
+
+{% macro payment_pill(item) -%}
+{#- Situação financeira de um agendamento, separada do status operacional. -#}
+{%- if item.coberto_por_pacote and item.valor <= 0 -%}
+  <span class="pill pill-brand no-dot"><i class="bi bi-ticket-perforated"></i>{{ 'Pacote' if item.is_ativo else 'Crédito devolvido' }}</span>
+{%- elif item.pago -%}
+  <span class="pill pill-ok no-dot"><i class="bi bi-check-circle-fill"></i>Pago{{ ' (extra)' if item.coberto_por_pacote }}</span>
+{%- elif not item.is_ativo or item.excluido_em -%}
+  <span class="pill pill-neutral no-dot">Sem cobrança</span>
+{%- else -%}
+  <span class="pill pill-warn no-dot"><i class="bi bi-hourglass-split"></i>{{ 'Extra pendente' if item.coberto_por_pacote else 'A receber' }}</span>
+{%- endif -%}
+{%- endmacro %}
+
+{% macro package_state_pill(pc) -%}
+{%- set s = pc.status_operacional -%}
+{%- set cls = {'Ativo': 'pill-ok', 'Sem saldo': 'pill-neutral', 'Vencido': 'pill-warn', 'Pausado': 'pill-warn', 'Encerrado': 'pill-dark', 'Cancelado': 'pill-danger'}.get(s, 'pill-neutral') -%}
+<span class="pill {{ cls }}">{{ s }}</span>
+{%- endmacro %}
+
+{% macro package_pay_pill(pc) -%}
+{%- if pc.pago -%}<span class="pill pill-ok no-dot"><i class="bi bi-check-circle-fill"></i>Pago</span>
+{%- elif pc.status == 'Cancelado' -%}<span class="pill pill-neutral no-dot">Sem cobrança</span>
+{%- else -%}<span class="pill pill-warn no-dot"><i class="bi bi-hourglass-split"></i>Pagamento pendente</span>{%- endif -%}
+{%- endmacro %}
+
+{% macro validity(data_fim, encerrado=False) -%}
+{%- set d = data_fim|dias_ate -%}
+{%- if encerrado -%}<span class="validity"><i class="bi bi-calendar-x"></i>Encerrado · venc. {{ data_fim.strftime('%d/%m') }}</span>
+{%- elif d < 0 -%}<span class="validity is-over"><i class="bi bi-exclamation-circle"></i>Venceu há {{ -d }} dia{{ 's' if -d != 1 }}</span>
+{%- elif d == 0 -%}<span class="validity is-soon"><i class="bi bi-alarm"></i>Vence hoje</span>
+{%- elif d <= 7 -%}<span class="validity is-soon"><i class="bi bi-alarm"></i>Vence em {{ d }} dia{{ 's' if d != 1 }}</span>
+{%- else -%}<span class="validity"><i class="bi bi-calendar-check"></i>Válido até {{ data_fim.strftime('%d/%m/%Y') }}</span>{%- endif -%}
+{%- endmacro %}
+
+{% macro credit_dots(total, usados, expirado=False) -%}
+<div class="credit-dots" role="img" aria-label="{{ usados }} de {{ total }} créditos usados">
+  {%- for i in range(total) %}<span class="{{ 'used' if i < usados else ('expired' if expirado else '') }}"></span>{% endfor -%}
+</div>
+{%- endmacro %}
+
+{% macro empty_state(icon, title, text='', action_url=None, action_label=None, extra_class='') -%}
+<div class="empty-state {{ extra_class }}">
+  <div class="empty-icon"><i class="bi {{ icon }}"></i></div>
+  <div class="empty-title">{{ title }}</div>
+  {% if text %}<p>{{ text }}</p>{% endif %}
+  {% if action_url %}<a class="btn btn-primary" href="{{ action_url }}"><i class="bi bi-plus-lg"></i>{{ action_label }}</a>{% endif %}
+</div>
+{%- endmacro %}
+
+{% macro pet_avatar(pet, size='') -%}
+{%- if pet.foto -%}<img class="avatar-pet {{ size }}" src="{{ url_for('static', filename=pet.foto) }}" alt="Foto de {{ pet.nome }}">
+{%- else -%}<div class="avatar-empty {{ size }}" aria-hidden="true"><i class="bi bi-heart-fill"></i></div>{%- endif -%}
+{%- endmacro %}
+
+{% macro advance_button(item, size='btn-sm') -%}
+{#- Avança o atendimento para a próxima etapa usando o endpoint de status existente. -#}
+{%- set prox = PROXIMO_STATUS.get(item.status) -%}
+{%- if prox and not item.excluido_em -%}
+<form method="post" action="{{ url_for('agenda.status', agendamento_id=item.id) }}">
+  <input type="hidden" name="status" value="{{ prox[0] }}">
+  <button class="btn {{ size }} btn-outline-primary" aria-label="{{ prox[1] }} {{ item.pet.nome }}"><i class="bi {{ prox[2] }}"></i>{{ prox[1] }}</button>
+</form>
+{%- endif -%}
+{%- endmacro %}
+
+{% macro appointment_card(item, compact=False, now_marker=False) -%}
+{%- set inactive = item.excluido_em or item.status in ['Cancelado', 'Faltou'] -%}
+<article class="appt {{ item.status|status_class(item.excluido_em) }} {{ 'is-inactive' if inactive }} {{ 'is-now' if item.status == 'Em atendimento' and not item.excluido_em }}">
+  <div class="appt-time">
+    <span class="start">{{ item.hora_inicio }}</span>
+    <span class="end">{{ item.hora_fim if item.hora_fim != item.hora_inicio else '' }}</span>
+  </div>
+  <div class="appt-main">
+    <div class="appt-top">
+      <a class="appt-pet" href="{{ url_for('agenda.detalhe', agendamento_id=item.id) }}">{{ item.pet.nome }} <span class="porte">· {{ item.pet.porte }}</span></a>
+      {{ status_pill(item.status, item.excluido_em) }}
+    </div>
+    <div class="appt-meta">
+      <span><i class="bi bi-person"></i>{{ item.tutor.nome }}</span>
+      <span><i class="bi bi-scissors"></i>{{ item.servicos_descricao }}</span>
+      {% if not compact %}<span class="sensitive-value">{{ item.valor_resumo }}</span>{% endif %}
+    </div>
+    <div class="appt-tags">
+      {{ payment_pill(item) }}
+      {% if item.coberto_por_pacote and not compact %}<span class="pill pill-neutral no-dot">{{ 'Crédito usado' if item.is_ativo else 'Crédito devolvido' }}</span>{% endif %}
+      {% if item.pet.restricoes %}<span class="appt-restriction"><i class="bi bi-exclamation-triangle-fill"></i>Restrição</span>{% endif %}
+    </div>
+    {% if not inactive %}
+    <div class="appt-actions">
+      {{ advance_button(item) }}
+      {% if not item.pago and item.valor > 0 and item.status in ['Pronto', 'Entregue'] %}
+        <a class="btn btn-sm btn-light" href="{{ url_for('agenda.detalhe', agendamento_id=item.id) }}#pagamento"><i class="bi bi-cash-coin"></i>Receber</a>
+      {% endif %}
+    </div>
+    {% endif %}
+  </div>
+</article>
+{%- endmacro %}
+
+{% macro kpi(label, value, foot='', href=None, icon=None, attention=False, extra_class='') -%}
+{%- set tag = 'a' if href else 'div' -%}
+<{{ tag }} class="kpi {{ 'is-attention' if attention }} {{ extra_class }}" {% if href %}href="{{ href }}"{% endif %}>
+  <span class="kpi-label">{% if icon %}<i class="bi {{ icon }}"></i>{% endif %}{{ label }}</span>
+  <span class="kpi-value">{{ value }}</span>
+  {% if foot %}<span class="kpi-foot">{{ foot }}</span>{% endif %}
+</{{ tag }}>
+{%- endmacro %}

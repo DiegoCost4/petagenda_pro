@@ -2,8 +2,10 @@ from datetime import datetime, date, timedelta
 from decimal import Decimal
 from flask import Blueprint, render_template, request, redirect, url_for, flash, jsonify, abort
 from flask_login import login_required, current_user
+from sqlalchemy import func
+from sqlalchemy.orm import joinedload, selectinload
 from app.extensions import db
-from app.models import Agendamento, AgendamentoServico, Tutor, Pet, Servico, BloqueioAgenda, Pagamento, PacoteCliente, UsoPacote
+from app.models import Agendamento, AgendamentoServico, Tutor, Pet, Servico, BloqueioAgenda, Pagamento, PacoteCliente, UsoPacote, HorarioFuncionamento
 from app.utils import (
     STATUS_AGENDAMENTO,
     FORMAS_PAGAMENTO,
@@ -11,6 +13,7 @@ from app.utils import (
     has_conflict,
     validate_inside_business_hours,
     generate_available_slots,
+    free_windows,
     whatsapp_url,
 )
 
@@ -200,10 +203,50 @@ def index():
     query = Agendamento.query.filter_by(data=data_ref).filter(
         Agendamento.excluido_em.isnot(None) if excluidos else Agendamento.excluido_em.is_(None)
     )
-    if status:
-        query = query.filter_by(status=status)
-    agendamentos = query.order_by(Agendamento.hora_inicio).all()
+    query = query.options(
+        joinedload(Agendamento.pet), joinedload(Agendamento.tutor),
+        selectinload(Agendamento.servicos_itens).joinedload(AgendamentoServico.servico),
+        joinedload(Agendamento.servico), joinedload(Agendamento.pacote_uso), joinedload(Agendamento.pagamento),
+    )
+    todos_do_dia = query.order_by(Agendamento.hora_inicio).all()
+    contagem_status = {}
+    for item in todos_do_dia:
+        contagem_status[item.status] = contagem_status.get(item.status, 0) + 1
+    agendamentos = [a for a in todos_do_dia if not status or a.status == status]
     bloqueios = BloqueioAgenda.query.filter_by(data=data_ref).order_by(BloqueioAgenda.hora_inicio).all()
+
+    # Faixa da semana com a quantidade de atendimentos ativos por dia.
+    semana_inicio = data_ref - timedelta(days=data_ref.weekday())
+    semana = [semana_inicio + timedelta(days=i) for i in range(7)]
+    por_dia = dict(
+        db.session.query(Agendamento.data, func.count(Agendamento.id))
+        .filter(
+            Agendamento.data >= semana[0], Agendamento.data <= semana[-1],
+            Agendamento.excluido_em.is_(None), Agendamento.status.notin_(["Cancelado", "Faltou"]),
+        )
+        .group_by(Agendamento.data).all()
+    )
+    dias_abertos = {h.dia_semana for h in HorarioFuncionamento.query.filter_by(ativo=True).all()}
+
+    janelas = [] if excluidos else free_windows(data_ref, todos_do_dia, bloqueios)
+    linha = []
+    if not excluidos:
+        for item in agendamentos:
+            linha.append(("ag", item.hora_inicio, item))
+        if not status:
+            for janela in janelas:
+                linha.append(("livre", janela["inicio"], janela))
+            for b in bloqueios:
+                linha.append(("bloqueio", b.hora_inicio, b))
+        linha.sort(key=lambda entry: (entry[1], {"bloqueio": 0, "ag": 1, "livre": 2}[entry[0]]))
+        if data_ref == date.today():
+            agora = datetime.now().strftime("%H:%M")
+            pos = next((i for i, entry in enumerate(linha) if entry[1] > agora), len(linha))
+            if 0 < pos < len(linha):
+                linha.insert(pos, ("agora", agora, None))
+
+    ativos = [a for a in todos_do_dia if a.is_ativo]
+    a_receber = [a for a in ativos if not a.pago and Decimal(a.valor or 0) > 0]
     return render_template(
         "agenda/index.html",
         data_ref=data_ref,
@@ -214,13 +257,23 @@ def index():
         excluidos=excluidos,
         ontem=data_ref - timedelta(days=1),
         amanha=data_ref + timedelta(days=1),
+        hoje=date.today(),
+        semana=semana,
+        por_dia=por_dia,
+        dias_abertos=dias_abertos,
+        contagem_status=contagem_status,
+        linha=linha,
+        janelas=janelas,
+        total_ativos=len(ativos),
+        a_receber=a_receber,
+        total_dia=len(todos_do_dia),
     )
 
 
 @bp.route("/novo", methods=["GET", "POST"])
 @login_required
 def novo():
-    tutores = Tutor.query.filter_by(ativo=True).order_by(Tutor.nome).all()
+    tutores = Tutor.query.options(selectinload(Tutor.pets)).filter_by(ativo=True).order_by(Tutor.nome).all()
     servicos = Servico.query.filter_by(ativo=True).order_by(Servico.nome, Servico.porte).all()
     data_padrao = request.args.get("data", date.today().strftime("%Y-%m-%d"))
 
@@ -320,7 +373,7 @@ def editar(agendamento_id):
     agendamento = db.get_or_404(Agendamento, agendamento_id)
     if agendamento.excluido_em:
         abort(404)
-    tutores = Tutor.query.filter_by(ativo=True).order_by(Tutor.nome).all()
+    tutores = Tutor.query.options(selectinload(Tutor.pets)).filter_by(ativo=True).order_by(Tutor.nome).all()
     servicos = Servico.query.filter_by(ativo=True).order_by(Servico.nome, Servico.porte).all()
 
     if request.method == "POST":

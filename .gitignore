@@ -6,3 +6,17 @@ instance/*.db
 flask-server*.log
 app/static/uploads/*
 !app/static/uploads/.gitkeep
+
+# Bancos de dados e backups
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+backups/
+instance/
+
+# Configurações sensíveis
+.env
+.env.*
+!.env.example

@@ -1,57 +1,79 @@
 {% extends 'base.html' %}
 {% block title %}{{ 'Editar' if agendamento else 'Novo' }} agendamento - PetAgenda Pro{% endblock %}
 {% block content %}
-<div class="mb-3">
-  <a href="{{ url_for('agenda.index') }}" class="text-decoration-none subtle"><i class="bi bi-arrow-left"></i> Agenda</a>
-  <h1 class="page-title h3 mt-2">{{ 'Editar agendamento' if agendamento else 'Novo agendamento' }}</h1>
+<div class="page-head">
+  <div>
+    <a href="{{ url_for('agenda.detalhe', agendamento_id=agendamento.id) if agendamento else url_for('agenda.index') }}" class="back-link"><i class="bi bi-arrow-left"></i>{{ 'Atendimento' if agendamento else 'Agenda' }}</a>
+    <h1 class="page-title">{{ 'Editar agendamento' if agendamento else 'Novo agendamento' }}</h1>
+  </div>
 </div>
-<div class="card card-soft p-3 p-md-4">
-  <form method="post" id="agendamentoForm">
+<form method="post" id="agendamentoForm" class="panel panel-flush">
+  <section class="form-section">
+    <h2 class="form-section-title"><span class="step">1</span>Cliente e pet</h2>
     <div class="row g-3">
       <div class="col-md-6">
-        <label class="form-label">Tutor *</label>
+        <label class="form-label" for="tutorBusca">Buscar tutor</label>
+        <div class="search-field mb-2"><i class="bi bi-search"></i><input class="form-control" id="tutorBusca" type="search" placeholder="Nome, telefone ou nome do pet" autocomplete="off"></div>
+        <label class="form-label visually-hidden" for="tutorSelect">Tutor *</label>
         <select class="form-select" name="tutor_id" id="tutorSelect" required>
-          <option value="">Selecione</option>
+          <option value="">Selecione o tutor</option>
           {% for tutor in tutores %}<option value="{{ tutor.id }}" {% if selected_tutor_id == tutor.id %}selected{% endif %}>{{ tutor.nome }} - {{ tutor.telefone }}</option>{% endfor %}
         </select>
+        <div class="form-text" id="tutorBuscaInfo"></div>
+        {% set busca_tutores = {} %}{% for t in tutores %}{% set _ = busca_tutores.update({t.id|string: (t.nome ~ ' ' ~ t.telefone ~ ' ' ~ (t.pets|map(attribute='nome')|join(' ')))|lower}) %}{% endfor %}
+        <script type="application/json" id="tutorBuscaDados">{{ busca_tutores|tojson }}</script>
       </div>
       <div class="col-md-6">
-        <label class="form-label">Pet *</label>
+        <label class="form-label" for="petSelect">Pet *</label>
         <select class="form-select" name="pet_id" id="petSelect" required>
           <option value="">{{ 'Selecione' if selected_tutor_id else 'Selecione um tutor primeiro' }}</option>
           {% for pet in pets_tutor %}<option value="{{ pet.id }}" {% if selected_pet_id == pet.id %}selected{% endif %}>{{ pet.nome }} - {{ pet.porte }}</option>{% endfor %}
         </select>
       </div>
-      <div class="col-lg-6">
-        <label class="form-label">Serviços *</label>
-        <div class="service-picker" id="servicoPicker">
-          {% for servico in servicos %}
-          <label class="service-option">
-            <input class="form-check-input service-checkbox" type="checkbox" name="servico_ids" value="{{ servico.id }}" data-valor="{{ servico.valor }}" data-duracao="{{ servico.duracao_minutos }}" data-nome="{{ servico.nome }}" {% if servico.id in selected_servico_ids %}checked{% endif %}>
-            <span class="flex-grow-1">
-              <span class="service-option-title d-block">{{ servico.nome }} - {{ servico.porte }}</span>
-              <span class="subtle small">{% if servico.duracao_minutos %}{{ servico.duracao_minutos }} min{% else %}Sem tempo adicional{% endif %} - {{ servico.valor|brl }}</span>
-            </span>
-          </label>
-          {% endfor %}
-        </div>
-        <div class="service-summary mt-2" id="servicoResumo">
-          <i class="bi bi-scissors"></i>
-          <span>Selecione pelo menos um serviço</span>
-        </div>
-      </div>
-      <div class="col-md-3">
-        <label class="form-label">Data *</label>
+    </div>
+  </section>
+
+  <section class="form-section">
+    <h2 class="form-section-title"><span class="step">2</span>Serviços</h2>
+    <div class="service-picker" id="servicoPicker">
+      {% for servico in servicos %}
+      <label class="service-option">
+        <input class="form-check-input service-checkbox" type="checkbox" name="servico_ids" value="{{ servico.id }}" data-valor="{{ servico.valor }}" data-duracao="{{ servico.duracao_minutos }}" data-nome="{{ servico.nome }}" {% if servico.id in selected_servico_ids %}checked{% endif %}>
+        <span class="flex-grow-1">
+          <span class="service-option-title d-block">{{ servico.nome }} · {{ servico.porte }}</span>
+          <span class="subtle small">{% if servico.duracao_minutos %}{{ servico.duracao_minutos }} min{% else %}Sem tempo adicional{% endif %} · {{ servico.valor|brl }}</span>
+        </span>
+      </label>
+      {% endfor %}
+    </div>
+    <div class="service-summary mt-2" id="servicoResumo">
+      <i class="bi bi-scissors"></i>
+      <span>Selecione pelo menos um serviço</span>
+    </div>
+  </section>
+
+  <section class="form-section">
+    <h2 class="form-section-title"><span class="step">3</span>Data e horário</h2>
+    <div class="row g-3">
+      <div class="col-md-4">
+        <label class="form-label" for="dataInput">Data *</label>
         <input class="form-control" type="date" name="data" id="dataInput" value="{{ data_padrao }}" required>
       </div>
-      <div class="col-md-4">
-        <label class="form-label">Horário disponível *</label>
+      <div class="col-md-8">
+        <label class="form-label" for="horaSelect">Horário disponível *</label>
+        <div class="slot-grid" id="slotGrid" role="radiogroup" aria-label="Horários disponíveis" hidden></div>
         <select class="form-select" name="hora_inicio" id="horaSelect" required>
           <option value="">Selecione pet, serviço e data</option>
         </select>
       </div>
+    </div>
+  </section>
+
+  <section class="form-section">
+    <h2 class="form-section-title"><span class="step">4</span>Pacote e pagamento</h2>
+    <div class="row g-3">
       <div class="col-md-6">
-        <label class="form-label">Pacote do pet</label>
+        <label class="form-label" for="pacoteSelect">Pacote do pet</label>
         <select class="form-select" name="pacote_cliente_id" id="pacoteSelect">
           <option value="">Sem pacote</option>
           {% if pacote_atual %}
@@ -60,46 +82,48 @@
         </select>
         <div class="form-text" id="pacoteHelp">Os pacotes disponíveis aparecem após tutor, pet, serviço e data.</div>
       </div>
-      <div class="col-md-6 d-flex align-items-end">
+      <div class="col-md-6 d-flex align-items-start pt-md-4">
         <div class="package-summary w-100" id="pacoteResumo">
           <i class="bi bi-ticket-perforated"></i>
           <span>Nenhum pacote aplicado</span>
         </div>
       </div>
-      <div class="col-md-4">
-        <label class="form-label">Valor</label>
-        <input class="form-control" type="number" min="0" step="0.01" name="valor" id="valorInput" value="{{ agendamento.valor if agendamento else '' }}">
+      <div class="col-sm-6 col-md-4">
+        <label class="form-label" for="valorInput">Valor a cobrar</label>
+        <div class="input-group"><span class="input-group-text">R$</span><input class="form-control" type="number" min="0" step="0.01" inputmode="decimal" name="valor" id="valorInput" value="{{ agendamento.valor if agendamento else '' }}"></div>
       </div>
-      <div class="col-md-4">
-        <label class="form-label">Status</label>
-        <select class="form-select" name="status">
+      <div class="col-sm-6 col-md-4">
+        <label class="form-label" for="statusSelect">Status</label>
+        <select class="form-select" name="status" id="statusSelect">
           {% for status in ['Agendado','Confirmado','Em atendimento','Pronto','Entregue','Cancelado','Faltou'] %}
           <option value="{{ status }}" {% if agendamento and agendamento.status == status %}selected{% endif %}>{{ status }}</option>
           {% endfor %}
         </select>
       </div>
       <div class="col-md-4">
-        <label class="form-label">Forma de pagamento</label>
+        <label class="form-label" for="formaPagamentoSelect">Forma de pagamento</label>
         <select class="form-select" name="forma_pagamento" id="formaPagamentoSelect">
           <option value="">Ainda não informado</option>
           {% for forma in formas %}<option value="{{ forma }}" {% if agendamento and agendamento.forma_pagamento == forma %}selected{% endif %}>{{ forma }}</option>{% endfor %}
         </select>
       </div>
-      <div class="col-12 form-check ms-2">
-        <input class="form-check-input" type="checkbox" name="pago" id="pago" {% if agendamento and agendamento.pago %}checked{% endif %}>
-        <label class="form-check-label" for="pago">Já está pago</label>
+      <div class="col-12">
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" name="pago" id="pago" {% if agendamento and agendamento.pago %}checked{% endif %}>
+          <label class="form-check-label" for="pago">Já está pago</label>
+        </div>
       </div>
       <div class="col-12">
-        <label class="form-label">Observações do atendimento</label>
-        <textarea class="form-control" name="observacoes" rows="4">{{ agendamento.observacoes if agendamento else '' }}</textarea>
+        <label class="form-label" for="observacoes">Observações do atendimento</label>
+        <textarea class="form-control" name="observacoes" id="observacoes" rows="3" placeholder="Ex.: usar shampoo hipoalergênico, laço azul">{{ agendamento.observacoes if agendamento else '' }}</textarea>
       </div>
     </div>
-    <div class="d-flex gap-2 mt-4">
-      <button class="btn btn-primary">Salvar agendamento</button>
-      <a class="btn btn-light" href="{{ url_for('agenda.index') }}">Cancelar</a>
-    </div>
-  </form>
-</div>
+  </section>
+  <div class="form-actions">
+    <a class="btn btn-light" href="{{ url_for('agenda.detalhe', agendamento_id=agendamento.id) if agendamento else url_for('agenda.index') }}">Cancelar</a>
+    <button class="btn btn-primary btn-lg"><i class="bi bi-check2"></i>Salvar agendamento</button>
+  </div>
+</form>
 {% endblock %}
 {% block scripts %}
 <script>
@@ -357,5 +381,63 @@ atualizarResumoServicos(!editing);
 if (petSelect.value) carregarPacotes();
 carregarHorarios();
 aplicarPacoteSelecionado();
+
+/* ---- Camada de toque: busca de tutor e horários em botões (não altera as regras acima) ---- */
+(function () {
+  const busca = document.getElementById('tutorBusca');
+  const info = document.getElementById('tutorBuscaInfo');
+  const dadosBusca = JSON.parse(document.getElementById('tutorBuscaDados').textContent || '{}');
+  const todas = Array.from(tutorSelect.options).slice(1).map(o => ({ value: o.value, text: o.textContent, busca: dadosBusca[o.value] || o.textContent }));
+  const normalizar = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  busca.addEventListener('input', () => {
+    const termo = normalizar(busca.value.trim());
+    const atual = tutorSelect.value;
+    const achados = termo ? todas.filter(t => normalizar(t.busca).includes(termo)) : todas;
+    tutorSelect.innerHTML = '<option value="">Selecione o tutor</option>';
+    achados.forEach(t => tutorSelect.appendChild(new Option(t.text, t.value)));
+    if (achados.some(t => t.value === atual)) tutorSelect.value = atual;
+    info.textContent = termo ? `${achados.length} tutor(es) encontrado(s)` : '';
+    if (termo && achados.length === 1 && tutorSelect.value !== achados[0].value) {
+      tutorSelect.value = achados[0].value;
+      tutorSelect.dispatchEvent(new Event('change'));
+    }
+  });
+
+  const grid = document.getElementById('slotGrid');
+  horaSelect.removeAttribute('required');
+  horaSelect.classList.add('visually-hidden');
+  grid.hidden = false;
+  function desenharHorarios() {
+    grid.innerHTML = '';
+    const opcoes = Array.from(horaSelect.options).filter(o => o.value);
+    if (!opcoes.length) {
+      const aviso = document.createElement('div');
+      aviso.className = 'slot-hint';
+      aviso.style.gridColumn = '1 / -1';
+      aviso.textContent = horaSelect.options[0] ? horaSelect.options[0].textContent : 'Selecione pet, serviço e data';
+      grid.appendChild(aviso);
+      return;
+    }
+    opcoes.forEach(o => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'slot-btn' + (o.value === horaSelect.value ? ' active' : '');
+      b.setAttribute('role', 'radio');
+      b.setAttribute('aria-checked', String(o.value === horaSelect.value));
+      const partes = o.textContent.split(' - ');
+      b.textContent = partes[0];
+      if (partes[1]) { const sm = document.createElement('small'); sm.textContent = 'até ' + partes[1]; b.appendChild(sm); }
+      b.addEventListener('click', () => {
+        horaSelect.value = o.value;
+        horaSelect.dispatchEvent(new Event('change'));
+        desenharHorarios();
+      });
+      grid.appendChild(b);
+    });
+  }
+  new MutationObserver(desenharHorarios).observe(horaSelect, { childList: true });
+  horaSelect.addEventListener('change', desenharHorarios);
+  desenharHorarios();
+})();
 </script>
 {% endblock %}

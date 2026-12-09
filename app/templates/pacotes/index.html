@@ -1,143 +1,117 @@
 {% extends 'base.html' %}
-{% block title %}Pacotes - PetAgenda Pro{% endblock %}
+{% from 'components/ui.html' import package_state_pill, package_pay_pill, validity, credit_dots, empty_state, kpi %}
+{% block title %}Pacotes · PetAgenda Pro{% endblock %}
+{% block topbar_title %}Pacotes{% endblock %}
 {% block content %}
-<div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3 holiday-module-heading holiday-module-heading--packages">
+<div class="page-head holiday-module-heading holiday-module-heading--packages">
   <div>
-    <h1 class="page-title h3 mb-1">Pacotes e saldos</h1>
-    <p class="subtle mb-0">Controle mensal de banhos e atendimentos por pet.</p>
+    <h1 class="page-title">Pacotes e saldos</h1>
+    <p class="lead-text">Créditos mensais por pet · validade de {{ pacote_validade_dias }} dias por ciclo.</p>
   </div>
-  <div class="d-flex gap-2 flex-wrap">
-    <a class="btn btn-light" href="{{ url_for('pacotes.renovacoes') }}"><i class="bi bi-arrow-repeat me-1"></i>Renovações</a>
-    <a class="btn btn-outline-primary" href="{{ url_for('pacotes.novo') }}"><i class="bi bi-tags me-1"></i>Novo pacote</a>
-    <a class="btn btn-primary" href="{{ url_for('pacotes.cliente_novo') }}"><i class="bi bi-plus-lg me-1"></i>Vincular pet</a>
-  </div>
-</div>
-
-<div class="row g-3 mb-3">
-  <div class="col-6 col-lg-4">
-    <div class="stat-card holiday-stat holiday-stat--sprig">
-      <div class="stat-label">Pacotes ativos</div>
-      <div class="stat-value">{{ total_ativos }}</div>
-    </div>
-  </div>
-  <div class="col-6 col-lg-4">
-    <div class="stat-card holiday-stat holiday-stat--gold">
-      <div class="stat-label">Créditos abertos</div>
-      <div class="stat-value">{{ creditos_abertos }}</div>
-    </div>
-  </div>
-  <div class="col-12 col-lg-4">
-    <div class="stat-card holiday-stat holiday-stat--snow">
-      <div class="stat-label">Vencendo em 7 dias</div>
-      <div class="stat-value text-warning">{{ vencendo }}</div>
-    </div>
+  <div class="page-actions">
+    <a class="btn btn-light" href="#modelos"><i class="bi bi-tags"></i>Modelos</a>
+    <a class="btn btn-primary" href="{{ url_for('pacotes.cliente_novo') }}"><i class="bi bi-plus-lg"></i>Vender pacote</a>
   </div>
 </div>
 
-<div class="card card-soft p-3 p-md-4 mb-3">
-  <form class="row g-2 align-items-end">
-    <div class="col-md-5">
-      <label class="form-label">Buscar</label>
-      <input class="form-control" name="q" value="{{ q }}" placeholder="Tutor, pet ou pacote">
-    </div>
-    <div class="col-md-4">
-      <label class="form-label">Status</label>
-      <select class="form-select" name="status">
-        <option value="" {% if not status %}selected{% endif %}>Todos</option>
-        {% for opt in status_options %}
-        <option value="{{ opt }}" {% if status == opt %}selected{% endif %}>{{ opt }}</option>
-        {% endfor %}
-      </select>
-    </div>
-    <div class="col-md-3">
-      <button class="btn btn-outline-primary w-100"><i class="bi bi-search me-1"></i>Filtrar</button>
-    </div>
-  </form>
+<div class="kpi-grid">
+  {{ kpi('Pacotes vigentes', total_ativos, 'Ativos dentro da validade', url_for('pacotes.index'), 'bi-ticket-perforated', extra_class='holiday-stat holiday-stat--sprig') }}
+  {{ kpi('Créditos disponíveis', creditos_abertos, 'Atendimentos a realizar', None, 'bi-stack', extra_class='holiday-stat holiday-stat--gold') }}
+  {{ kpi('Vencem em 7 dias', vencendo, 'Hora de lembrar o tutor', url_for('pacotes.index', situacao='vencendo'), 'bi-alarm', attention=vencendo > 0, extra_class='holiday-stat holiday-stat--snow') }}
+  {{ kpi('Pagamento pendente', pagamento_pendente, 'Inclui ciclos já encerrados', url_for('pacotes.index', situacao='pendente', status=''), 'bi-hourglass-split', attention=pagamento_pendente > 0) }}
 </div>
 
-<div class="row g-3">
-  <div class="col-xl-8">
-    <div class="card card-soft p-3 p-md-4 holiday-panel holiday-panel--module">
-      <h2 class="h5 fw-bold mb-3 holiday-panel-title holiday-panel-title--gift">Pacotes vinculados</h2>
-      {% if pacotes_clientes %}
-      <div class="table-responsive table-card">
-        <div class="grid-scroll">
-          <table class="table table-hover align-middle mb-0">
-            <thead class="table-light">
-              <tr><th>Pet/Tutor</th><th>Pacote</th><th>Validade</th><th>Saldo</th><th>Pagamento</th><th>Status</th><th></th></tr>
-            </thead>
-            <tbody>
-              {% for item in pacotes_clientes %}
-              <tr>
-                <td><strong>{{ item.pet.nome }}</strong><br><small class="subtle">{{ item.tutor.nome }}</small></td>
-                <td>{{ item.pacote.nome }}<br><small class="subtle">{{ item.pacote.servico.nome }}</small></td>
-                <td>{{ item.data_inicio.strftime('%d/%m/%Y') }}<br><small class="subtle">até {{ item.data_fim.strftime('%d/%m/%Y') }}</small></td>
-                <td style="min-width:160px">
-                  <div class="d-flex justify-content-between small mb-1"><span>{{ item.consumidos }} usados</span><strong>{{ item.saldo }} livres</strong></div>
-                  <div class="progress pacote-progress"><div class="progress-bar" style="width: {{ item.progresso_percentual }}%"></div></div>
-                </td>
-                <td>
-                  <span class="badge text-bg-{{ 'success' if item.pago else 'warning' }} rounded-pill">{{ 'Pago' if item.pago else 'Pendente' }}</span>
-                  <div class="small subtle">{{ item.valor|brl }}</div>
-                </td>
-                <td><span class="badge text-bg-{{ item.badge_class }} rounded-pill">{{ item.status_operacional }}</span></td>
-                <td class="text-end">
-                  <div class="d-flex justify-content-end gap-2">
-                    <a class="btn btn-sm btn-light" href="{{ url_for('pacotes.cliente_detalhe', pacote_cliente_id=item.id) }}">Abrir</a>
-                    {% if not item.usos %}
-                    <form method="post" action="{{ url_for('pacotes.cliente_excluir', pacote_cliente_id=item.id) }}" data-confirm="Cancelar este pacote e preservar seu histórico?">
-                      <button class="btn btn-sm btn-outline-danger" aria-label="Cancelar pacote"><i class="bi bi-x-circle"></i></button>
-                    </form>
-                    {% endif %}
-                  </div>
-                </td>
-              </tr>
-              {% endfor %}
-            </tbody>
-          </table>
+<form class="d-flex flex-wrap gap-2 align-items-center mb-3" method="get" role="search">
+  <div class="search-field flex-grow-1" style="min-width:220px;max-width:420px">
+    <i class="bi bi-search"></i>
+    <input class="form-control" name="q" value="{{ q }}" placeholder="Buscar tutor, pet ou pacote" aria-label="Buscar pacotes">
+  </div>
+  {% if situacao %}<input type="hidden" name="situacao" value="{{ situacao }}">{% endif %}
+  <input type="hidden" name="status" value="{{ status }}">
+  <button class="btn btn-light">Buscar</button>
+</form>
+<div class="chip-row mb-4" role="navigation" aria-label="Filtrar pacotes">
+  {% set filtros = [
+    ('Ativos', url_for('pacotes.index', q=q), not situacao and status == 'Ativo'),
+    ('Vencendo em 7 dias', url_for('pacotes.index', q=q, situacao='vencendo'), situacao == 'vencendo'),
+    ('Pagamento pendente', url_for('pacotes.index', q=q, situacao='pendente', status=''), situacao == 'pendente'),
+    ('Encerrados', url_for('pacotes.index', q=q, status='Encerrado'), not situacao and status == 'Encerrado'),
+    ('Pausados', url_for('pacotes.index', q=q, status='Pausado'), not situacao and status == 'Pausado'),
+    ('Cancelados', url_for('pacotes.index', q=q, status='Cancelado'), not situacao and status == 'Cancelado'),
+    ('Todos', url_for('pacotes.index', q=q, status=''), not situacao and not status),
+  ] %}
+  {% for label, href, active in filtros %}<a class="chip {{ 'active' if active }}" href="{{ href }}">{{ label }}</a>{% endfor %}
+</div>
+
+{% if pacotes_clientes %}
+<div class="pkg-grid mb-5 holiday-panel holiday-panel--module" style="background:transparent;box-shadow:none;overflow:visible">
+  {% for item in pacotes_clientes %}
+  {% set encerrado = item.status in ['Encerrado', 'Cancelado'] %}
+  {% set vencido = not encerrado and item.data_fim < hoje %}
+  <article class="pkg-card">
+    <div class="d-flex justify-content-between gap-2 align-items-start">
+      <div class="min-w-0">
+        <a class="pkg-link" href="{{ url_for('pacotes.cliente_detalhe', pacote_cliente_id=item.id) }}">{{ item.pet.nome }}</a>
+        <div class="subtle small">{{ item.tutor.nome }}</div>
+      </div>
+      {{ package_state_pill(item) }}
+    </div>
+    <div>
+      <div class="small fw-semibold text-muted mb-1">{{ item.pacote.nome }} · {{ item.pacote.servico.nome }}</div>
+      <div class="d-flex justify-content-between align-items-end gap-2 mb-2">
+        <div class="pkg-credits"><strong>{{ 0 if (encerrado or vencido) else item.saldo }}</strong><span class="subtle small">{% if encerrado %}créditos · ciclo fechado{% elif vencido %}utilizáveis · {{ item.saldo }} não usado{{ 's' if item.saldo != 1 }} no ciclo{% else %}de {{ item.quantidade_total }} créditos livres{% endif %}</span></div>
+        <span class="small subtle">{{ item.consumidos }} usado{{ 's' if item.consumidos != 1 }}</span>
+      </div>
+      {{ credit_dots(item.quantidade_total, item.consumidos, encerrado or item.data_fim < hoje) }}
+    </div>
+    <div class="pkg-foot">
+      <div class="d-flex flex-column gap-1">
+        {{ validity(item.data_fim, encerrado) }}
+        <span class="small subtle">{{ item.data_inicio.strftime('%d/%m') }} → {{ item.data_fim.strftime('%d/%m/%Y') }}</span>
+      </div>
+      <div class="d-flex flex-column align-items-end gap-1">
+        {{ package_pay_pill(item) }}
+        <span class="small fw-bold">{{ item.valor|brl }}</span>
+      </div>
+    </div>
+  </article>
+  {% endfor %}
+</div>
+{% else %}
+<div class="panel mb-5 holiday-empty holiday-empty--gift">
+  {{ empty_state('bi-ticket-perforated', 'Nenhum pacote neste filtro', 'Ajuste a busca ou escolha outro filtro.' if (q or situacao or status != 'Ativo') else 'Venda o primeiro pacote para acompanhar créditos e validade.', url_for('pacotes.cliente_novo'), 'Vender pacote') }}
+</div>
+{% endif %}
+
+<section class="panel" id="modelos">
+  <div class="panel-head">
+    <div><h2 class="section-title holiday-panel-title holiday-panel-title--sprig">Modelos de pacote</h2><div class="hint">O que pode ser vendido. A validade é sempre de {{ pacote_validade_dias }} dias.</div></div>
+    <a class="btn btn-sm btn-outline-primary" href="{{ url_for('pacotes.novo') }}"><i class="bi bi-plus-lg"></i>Novo modelo</a>
+  </div>
+  {% if modelos %}
+  <div class="pkg-grid">
+    {% for modelo in modelos %}
+    <div class="tile d-flex flex-column gap-2">
+      <div class="d-flex justify-content-between gap-2">
+        <div class="min-w-0"><div class="fw-bold">{{ modelo.nome }}</div><div class="subtle small">{{ modelo.servico.nome }} · {{ modelo.servico.porte }} · {{ modelo.quantidade_atendimentos }} atendimentos</div></div>
+        <span class="pill {{ 'pill-ok' if modelo.ativo else 'pill-neutral' }} align-self-start">{{ 'Ativo' if modelo.ativo else 'Inativo' }}</span>
+      </div>
+      <div class="d-flex justify-content-between align-items-center mt-auto gap-2">
+        <strong>{{ modelo.valor|brl }}</strong>
+        <div class="d-flex gap-2">
+          <a class="btn btn-sm btn-light" href="{{ url_for('pacotes.editar', pacote_id=modelo.id) }}"><i class="bi bi-pencil"></i>Editar</a>
+          {% if not modelo.clientes and modelo.ativo %}
+          <form method="post" action="{{ url_for('pacotes.excluir', pacote_id=modelo.id) }}" data-confirm="O modelo deixa de aparecer para novas vendas. Pacotes já vendidos não são afetados." data-confirm-title="Inativar modelo de pacote?" data-confirm-variant="danger" data-confirm-ok="Inativar">
+            <button class="btn btn-sm btn-outline-danger" aria-label="Inativar modelo {{ modelo.nome }}"><i class="bi bi-x-circle"></i></button>
+          </form>
+          {% endif %}
         </div>
       </div>
-      {% else %}
-      <div class="text-center py-5 subtle holiday-empty holiday-empty--gift">Nenhum pacote vinculado.</div>
-      {% endif %}
     </div>
+    {% endfor %}
   </div>
-
-  <div class="col-xl-4">
-    <div class="card card-soft p-3 p-md-4 holiday-panel holiday-panel--module">
-      <div class="d-flex justify-content-between align-items-center mb-3">
-        <h2 class="h5 fw-bold mb-0 holiday-panel-title holiday-panel-title--sprig">Modelos</h2>
-        <a class="btn btn-sm btn-outline-primary" href="{{ url_for('pacotes.novo') }}">Novo</a>
-      </div>
-      {% if modelos %}
-        <div class="vstack gap-2">
-        {% for modelo in modelos %}
-          <div class="bg-light rounded-4 p-3">
-            <div class="d-flex justify-content-between gap-2">
-              <div>
-                <div class="fw-bold">{{ modelo.nome }}</div>
-                <div class="subtle small">{{ modelo.servico.nome }} • {{ modelo.quantidade_atendimentos }} atendimentos • {{ pacote_validade_dias }} dias</div>
-              </div>
-              <span class="badge text-bg-{{ 'success' if modelo.ativo else 'secondary' }} rounded-pill align-self-start">{{ 'Ativo' if modelo.ativo else 'Inativo' }}</span>
-            </div>
-            <div class="d-flex justify-content-between align-items-center mt-3">
-              <strong>{{ modelo.valor|brl }}</strong>
-              <div class="d-flex gap-2">
-                <a class="btn btn-sm btn-light" href="{{ url_for('pacotes.editar', pacote_id=modelo.id) }}">Editar</a>
-                {% if not modelo.clientes %}
-                <form method="post" action="{{ url_for('pacotes.excluir', pacote_id=modelo.id) }}" data-confirm="Inativar este modelo de pacote?">
-                  <button class="btn btn-sm btn-outline-danger" aria-label="Inativar modelo de pacote"><i class="bi bi-x-circle"></i></button>
-                </form>
-                {% endif %}
-              </div>
-            </div>
-          </div>
-        {% endfor %}
-        </div>
-      {% else %}
-        <p class="subtle mb-0">Nenhum modelo cadastrado.</p>
-      {% endif %}
-    </div>
-  </div>
-</div>
+  {% else %}
+    {{ empty_state('bi-tags', 'Nenhum modelo cadastrado', 'Crie um modelo (ex.: 4 banhos por mês) para vender aos clientes.', url_for('pacotes.novo'), 'Novo modelo') }}
+  {% endif %}
+</section>
 {% endblock %}

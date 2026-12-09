@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from flask import Blueprint, render_template, request, redirect, url_for, flash
 from flask_login import login_required
@@ -115,8 +115,24 @@ def index():
         totais_por_forma[forma] = totais_por_forma.get(forma, Decimal("0")) + Decimal(total or 0)
     pagamentos_por_forma = sorted(totais_por_forma.items())
 
+    inicio_semana = hoje - timedelta(days=hoje.weekday())
+    primeiro_mes = hoje.replace(day=1)
+    fim_mes_anterior = primeiro_mes - timedelta(days=1)
+    presets = [
+        ("Hoje", hoje, hoje),
+        ("Esta semana", inicio_semana, hoje),
+        ("Este mês", primeiro_mes, hoje),
+        ("Mês anterior", fim_mes_anterior.replace(day=1), fim_mes_anterior),
+        ("Últimos 30 dias", hoje - timedelta(days=29), hoje),
+    ]
+    a_receber_atendimentos = [
+        a for a in agendamentos
+        if not a.excluido_em and a.status not in {"Cancelado", "Faltou"} and not a.pago and Decimal(a.valor or 0) > 0
+    ]
     return render_template(
         "financeiro/index.html",
+        presets=presets,
+        a_receber_atendimentos=a_receber_atendimentos,
         data_ini=data_ini,
         data_fim=data_fim,
         agendamentos=agendamentos,

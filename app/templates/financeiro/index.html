@@ -1,146 +1,130 @@
 {% extends 'base.html' %}
-{% block title %}Financeiro - PetAgenda Pro{% endblock %}
+{% from 'components/ui.html' import status_pill, payment_pill, package_pay_pill, kpi, empty_state %}
+{% block title %}Financeiro · PetAgenda Pro{% endblock %}
+{% block topbar_title %}Financeiro{% endblock %}
 {% block content %}
-<div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
+<div class="page-head">
   <div>
-    <h1 class="page-title h3 mb-1">Financeiro</h1>
-    <p class="subtle mb-0">Recebimentos e pendências dos atendimentos, pacotes e hospedagens.</p>
+    <h1 class="page-title">Financeiro</h1>
+    <p class="lead-text">{{ data_ini.strftime('%d/%m/%Y') }} a {{ data_fim.strftime('%d/%m/%Y') }} · atendimentos, pacotes e hospedagens.</p>
   </div>
+  {% if is_admin %}<div class="page-actions"><a class="btn btn-light" href="{{ url_for('gerencial.index', aba='financeiro', inicio=data_ini.isoformat(), fim=data_fim.isoformat(), periodo='personalizado') }}"><i class="bi bi-graph-up-arrow"></i>Análise no Dashboard</a></div>{% endif %}
 </div>
 
-<div class="card card-soft p-3 p-md-4 mb-3">
-  <form class="row g-2 align-items-end">
-    <div class="col-md-4">
-      <label class="form-label">Data inicial</label>
-      <input type="date" class="form-control" name="data_ini" value="{{ data_ini.strftime('%Y-%m-%d') }}">
-    </div>
-    <div class="col-md-4">
-      <label class="form-label">Data final</label>
-      <input type="date" class="form-control" name="data_fim" value="{{ data_fim.strftime('%Y-%m-%d') }}">
-    </div>
-    <div class="col-md-4">
-      <button class="btn btn-outline-primary w-100"><i class="bi bi-search me-1"></i>Filtrar</button>
-    </div>
+<div class="d-flex flex-wrap gap-2 align-items-end mb-4">
+  <div class="chip-row" role="navigation" aria-label="Períodos rápidos">
+    {% for label, ini, fim in presets %}
+      <a class="chip {{ 'active' if ini == data_ini and fim == data_fim }}" href="{{ url_for('financeiro.index', data_ini=ini.isoformat(), data_fim=fim.isoformat()) }}">{{ label }}</a>
+    {% endfor %}
+  </div>
+  <form class="d-flex flex-wrap gap-2 align-items-end ms-lg-auto">
+    <div><label class="form-label" for="fi">De</label><input id="fi" type="date" class="form-control" name="data_ini" value="{{ data_ini.strftime('%Y-%m-%d') }}"></div>
+    <div><label class="form-label" for="ff">Até</label><input id="ff" type="date" class="form-control" name="data_fim" value="{{ data_fim.strftime('%Y-%m-%d') }}"></div>
+    <button class="btn btn-light">Aplicar</button>
   </form>
 </div>
 
-<div class="row g-3 mb-3">
-  <div class="col-md-4"><div class="stat-card"><div class="stat-label">Previsto</div><div class="stat-value">{{ total_previsto|brl }}</div></div></div>
-  <div class="col-md-4"><div class="stat-card"><div class="stat-label">Recebido</div><div class="stat-value text-success">{{ total_recebido|brl }}</div></div></div>
-  <div class="col-md-4"><div class="stat-card"><div class="stat-label">Pendente</div><div class="stat-value text-warning">{{ total_pendente|brl }}</div></div></div>
+<div class="kpi-grid kpi-3">
+  {{ kpi('Previsto', total_previsto|brl, 'Atendimentos ativos, pacotes e hotel do período', None, 'bi-receipt') }}
+  {{ kpi('Recebido', total_recebido|brl, 'Pagamentos registrados no período', None, 'bi-check-circle') }}
+  {{ kpi('Pendente', total_pendente|brl, 'Previsto menos recebido', None, 'bi-hourglass-split', attention=total_pendente > 0) }}
 </div>
 
-<div class="row g-3">
-  <div class="col-lg-8">
-    <div class="card card-soft p-3 p-md-4 mb-3">
-      <h2 class="h5 fw-bold mb-3">Atendimentos do período</h2>
-      {% if agendamentos %}
-      <div class="table-responsive table-card">
-        <div class="grid-scroll">
-        <table class="table table-hover align-middle">
-          <thead class="table-light"><tr><th>Data</th><th>Pet/Tutor</th><th>Serviço</th><th>Valor</th><th>Status</th><th></th></tr></thead>
-          <tbody>
+<div class="row g-4">
+  <div class="col-xl-8">
+    <section class="panel panel-flush">
+      <div class="px-3 pt-3">
+        <div class="segmented" role="tablist">
+          <button class="active" data-bs-toggle="tab" data-bs-target="#tab-atend" type="button" role="tab">Atendimentos <span class="count">{{ agendamentos|length }}</span></button>
+          <button data-bs-toggle="tab" data-bs-target="#tab-pac" type="button" role="tab">Pacotes <span class="count">{{ pacotes_periodo|length }}</span></button>
+          <button data-bs-toggle="tab" data-bs-target="#tab-hotel" type="button" role="tab">Hotelzinho <span class="count">{{ hospedagens_periodo|length }}</span></button>
+        </div>
+      </div>
+      <div class="tab-content mt-2">
+        <div class="tab-pane fade show active" id="tab-atend" role="tabpanel">
+          {% if agendamentos %}
+          <div class="data-list">
             {% for item in agendamentos %}
-            <tr>
-              <td>{{ item.data.strftime('%d/%m/%Y') }}</td>
-              <td><strong>{{ item.pet.nome }}</strong><br><small class="subtle">{{ item.tutor.nome }}</small></td>
-              <td>{{ item.servicos_descricao }}</td>
-              <td>{% if item.coberto_por_pacote and item.valor > 0 %}<span class="text-success fw-semibold">Pacote</span> + {{ item.valor|brl }}{% elif item.coberto_por_pacote %}<span class="text-success fw-semibold">Pacote</span>{% else %}{{ item.valor|brl }}{% endif %}</td>
-              <td>{% if item.excluido_em %}<span class="badge text-bg-dark rounded-pill">Excluído</span> {% elif item.status in ['Cancelado', 'Faltou'] %}<span class="badge text-bg-secondary rounded-pill">{{ item.status }}</span> {% endif %}{% if item.coberto_por_pacote and item.valor <= 0 %}<span class="badge text-bg-success rounded-pill">Pacote</span>{% elif item.pago %}<span class="badge text-bg-success rounded-pill">Pago</span>{% else %}<span class="badge text-bg-warning rounded-pill">Pendente</span>{% endif %}</td>
-              <td class="text-end">
+            <div class="data-row">
+              <div class="min-w-0">
+                <a class="title text-decoration-none" href="{{ url_for('agenda.detalhe', agendamento_id=item.id) }}">{{ item.pet.nome }}</a>
+                <span class="meta"> · {{ item.tutor.nome }}</span>
+                <div class="meta">{{ item.data.strftime('%d/%m/%Y') }} · {{ item.servicos_descricao }}</div>
+                <div class="d-flex flex-wrap gap-1 mt-1">{% if item.excluido_em or item.status in ['Cancelado', 'Faltou'] %}{{ status_pill(item.status, item.excluido_em) }}{% endif %}{{ payment_pill(item) }}</div>
+              </div>
+              <div class="end">
+                <strong class="num">{% if item.coberto_por_pacote and item.valor <= 0 %}Pacote{% else %}{{ item.valor|brl }}{% endif %}</strong>
                 {% if not item.excluido_em and item.status not in ['Cancelado', 'Faltou'] and not item.pago and item.valor > 0 %}
-                  <form method="post" action="{{ url_for('financeiro.pagar', agendamento_id=item.id) }}" class="d-inline">
-                    <input type="hidden" name="valor" value="{{ item.valor }}">
-                    <input type="hidden" name="forma_pagamento" value="Pix">
-                    <button class="btn btn-sm btn-primary">Pagar</button>
-                  </form>
+                <form method="post" action="{{ url_for('financeiro.pagar', agendamento_id=item.id) }}" class="d-flex gap-1">
+                  <input type="hidden" name="valor" value="{{ item.valor }}">
+                  <select name="forma_pagamento" class="form-select form-select-sm" style="min-height:40px;width:auto" aria-label="Forma de pagamento de {{ item.pet.nome }}">
+                    {% for forma in formas if forma != 'Pacote' %}<option value="{{ forma }}">{{ forma }}</option>{% endfor %}
+                  </select>
+                  <button class="btn btn-sm btn-primary">Receber</button>
+                </form>
                 {% endif %}
-                <a class="btn btn-sm btn-light" href="{{ url_for('agenda.detalhe', agendamento_id=item.id) }}">Abrir</a>
-              </td>
-            </tr>
+              </div>
+            </div>
             {% endfor %}
+          </div>
+          {% else %}{{ empty_state('bi-receipt', 'Nenhum atendimento no período') }}{% endif %}
+        </div>
+        <div class="tab-pane fade" id="tab-pac" role="tabpanel">
+          {% if pacotes_periodo %}
+          <div class="data-list">
+            {% for pacote in pacotes_periodo %}
+            <a class="data-row" href="{{ url_for('pacotes.cliente_detalhe', pacote_cliente_id=pacote.id) }}">
+              <div class="min-w-0"><div class="title">{{ pacote.pet.nome }} · {{ pacote.pacote.nome }}</div><div class="meta">{{ pacote.tutor.nome }} · início {{ pacote.data_inicio.strftime('%d/%m/%Y') }}{% if pacote.data_pagamento %} · pago em {{ pacote.data_pagamento.strftime('%d/%m/%Y') }}{% endif %}</div></div>
+              <div class="end"><strong class="num">{{ pacote.valor|brl }}</strong>{{ package_pay_pill(pacote) }}</div>
+            </a>
+            {% endfor %}
+          </div>
+          {% else %}{{ empty_state('bi-ticket-perforated', 'Nenhum pacote vendido ou pago no período') }}{% endif %}
+        </div>
+        <div class="tab-pane fade" id="tab-hotel" role="tabpanel">
+          {% if hospedagens_periodo %}
+          <div class="data-list">
+            {% for item in hospedagens_periodo %}
+            <a class="data-row" href="{{ url_for('hotel.detalhe', hospedagem_id=item.id) }}">
+              <div class="min-w-0"><div class="title">{{ item.pets|map(attribute='nome')|join(', ') }}</div><div class="meta">{{ item.tutor.nome }} · entrada {{ item.entrada.strftime('%d/%m/%Y') }}</div></div>
+              <div class="end"><strong class="num">{{ item.total|brl }}</strong><span class="pill {{ 'pill-ok' if item.pago else 'pill-warn' }} no-dot">{{ 'Pago' if item.pago else 'Pendente' }}</span></div>
+            </a>
+            {% endfor %}
+          </div>
+          {% else %}{{ empty_state('bi-house-heart', 'Nenhuma hospedagem no período') }}{% endif %}
+        </div>
+      </div>
+    </section>
+  </div>
+  <div class="col-xl-4">
+    <div class="gap-section">
+      <section class="panel">
+        <div class="panel-head"><h2 class="section-title">Recebido por forma</h2></div>
+        {% if pagamentos_por_forma %}
+        {% set maximo = pagamentos_por_forma|map(attribute=1)|max %}
+        <div class="hbar-list">
+          {% for forma, total in pagamentos_por_forma|sort(attribute=1, reverse=True) %}
+          <div class="hbar">
+            <span class="hbar-label">{{ forma }}</span>
+            <span class="hbar-value">{{ total|brl }}<small>{{ ((total / total_recebido * 100) if total_recebido else 0)|round|int }}%</small></span>
+            <div class="hbar-track"><div class="hbar-fill" style="width:{{ ((total / maximo * 100) if maximo else 0)|round(1) }}%"></div></div>
+          </div>
+          {% endfor %}
+        </div>
+        {% else %}<p class="subtle mb-0">Nenhum pagamento registrado.</p>{% endif %}
+      </section>
+      <section class="panel">
+        <div class="panel-head"><h2 class="section-title">Composição</h2></div>
+        <table class="mini-table">
+          <thead><tr><th>Origem</th><th class="num">Previsto</th><th class="num">Recebido</th></tr></thead>
+          <tbody>
+            <tr><td>Atendimentos</td><td class="num">{{ total_previsto_atendimentos|brl }}</td><td class="num">{{ total_recebido_atendimentos|brl }}</td></tr>
+            <tr><td>Pacotes</td><td class="num">{{ total_previsto_pacotes|brl }}</td><td class="num">{{ total_recebido_pacotes|brl }}</td></tr>
+            <tr><td>Hotelzinho</td><td class="num">{{ total_previsto_hotel|brl }}</td><td class="num">{{ total_recebido_hotel|brl }}</td></tr>
           </tbody>
         </table>
-        </div>
-      </div>
-      {% else %}
-      <div class="text-center py-5 subtle">Nenhum atendimento no período.</div>
-      {% endif %}
-    </div>
-
-    <div class="card card-soft p-3 p-md-4 mb-3">
-      <h2 class="h5 fw-bold mb-3">Pacotes vendidos no período</h2>
-      {% if pacotes_periodo %}
-      <div class="table-responsive table-card">
-        <div class="grid-scroll">
-          <table class="table table-hover align-middle mb-0">
-            <thead class="table-light"><tr><th>Início</th><th>Pet/Tutor</th><th>Pacote</th><th>Valor</th><th>Pagamento</th><th></th></tr></thead>
-            <tbody>
-              {% for pacote in pacotes_periodo %}
-              <tr>
-                <td>{{ pacote.data_inicio.strftime('%d/%m/%Y') }}</td>
-                <td><strong>{{ pacote.pet.nome }}</strong><br><small class="subtle">{{ pacote.tutor.nome }}</small></td>
-                <td>{{ pacote.pacote.nome }}<br><small class="subtle">{{ pacote.saldo }}/{{ pacote.quantidade_total }} créditos livres</small></td>
-                <td>{{ pacote.valor|brl }}</td>
-                <td><span class="badge text-bg-{{ 'success' if pacote.pago else 'warning' }} rounded-pill">{{ 'Pago' if pacote.pago else 'Pendente' }}</span></td>
-                <td class="text-end"><a class="btn btn-sm btn-light" href="{{ url_for('pacotes.cliente_detalhe', pacote_cliente_id=pacote.id) }}">Abrir</a></td>
-              </tr>
-              {% endfor %}
-            </tbody>
-          </table>
-        </div>
-      </div>
-      {% else %}
-      <div class="text-center py-5 subtle">Nenhum pacote vendido no período.</div>
-      {% endif %}
-    </div>
-
-    <div class="card card-soft p-3 p-md-4">
-      <h2 class="h5 fw-bold mb-3">Hospedagens do período</h2>
-      {% if hospedagens_periodo %}
-      <div class="table-responsive table-card"><div class="grid-scroll">
-        <table class="table table-hover align-middle mb-0">
-          <thead class="table-light"><tr><th>Entrada</th><th>Pets/Tutor</th><th>Valor</th><th>Pagamento</th><th></th></tr></thead>
-          <tbody>{% for item in hospedagens_periodo %}<tr>
-            <td>{{ item.entrada.strftime('%d/%m/%Y') }}</td>
-            <td><strong>{{ item.pets|map(attribute='nome')|join(', ') }}</strong><br><small class="subtle">{{ item.tutor.nome }}</small></td>
-            <td>{{ item.total|brl }}</td>
-            <td><span class="badge text-bg-{{ 'success' if item.pago else 'warning' }} rounded-pill">{{ 'Pago' if item.pago else 'Pendente' }}</span></td>
-            <td class="text-end"><a class="btn btn-sm btn-light" href="{{ url_for('hotel.detalhe', hospedagem_id=item.id) }}">Abrir</a></td>
-          </tr>{% endfor %}</tbody>
-        </table>
-      </div></div>
-      {% else %}<div class="text-center py-5 subtle">Nenhuma hospedagem no período.</div>{% endif %}
-    </div>
-  </div>
-  <div class="col-lg-4">
-    <div class="card card-soft p-3 p-md-4 mb-3">
-      <h2 class="h5 fw-bold mb-3">Recebido por forma</h2>
-      {% if pagamentos_por_forma %}
-        {% for forma, total in pagamentos_por_forma %}
-          <div class="d-flex justify-content-between align-items-center bg-light rounded-4 p-3 mb-2">
-            <span>{{ forma }}</span><strong>{{ total|brl }}</strong>
-          </div>
-        {% endfor %}
-      {% else %}
-        <p class="subtle">Nenhum pagamento registrado.</p>
-      {% endif %}
-    </div>
-
-    <div class="card card-soft p-3 p-md-4">
-      <h2 class="h5 fw-bold mb-3">Composição</h2>
-      <div class="bg-light rounded-4 p-3 mb-2">
-        <div class="d-flex justify-content-between"><span>Atendimentos</span><strong>{{ total_previsto_atendimentos|brl }}</strong></div>
-        <div class="subtle small">Recebido: {{ total_recebido_atendimentos|brl }}</div>
-      </div>
-      <div class="bg-light rounded-4 p-3 mb-2">
-        <div class="d-flex justify-content-between"><span>Pacotes</span><strong>{{ total_previsto_pacotes|brl }}</strong></div>
-        <div class="subtle small">Recebido: {{ total_recebido_pacotes|brl }}</div>
-      </div>
-      <div class="bg-light rounded-4 p-3">
-        <div class="d-flex justify-content-between"><span>Hotelzinho</span><strong>{{ total_previsto_hotel|brl }}</strong></div>
-        <div class="subtle small">Recebido: {{ total_recebido_hotel|brl }}</div>
-      </div>
+        <p class="definition mb-0">“Recebido” inclui pagamentos feitos no período por itens de outros períodos; por isso “Pendente” é uma diferença aproximada.</p>
+      </section>
     </div>
   </div>
 </div>

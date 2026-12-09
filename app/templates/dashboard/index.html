@@ -1,109 +1,111 @@
 {% extends 'base.html' %}
-{% block title %}Início - PetAgenda Pro{% endblock %}
+{% from 'components/ui.html' import appointment_card, status_pill, kpi, empty_state %}
+{% block title %}Hoje · PetAgenda Pro{% endblock %}
+{% block topbar_title %}Hoje{% endblock %}
 {% block content %}
-<div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3 holiday-dashboard-hero">
+<div class="page-head holiday-dashboard-hero">
   <span class="holiday-hero-snow" aria-hidden="true"></span>
   <div>
-    <div class="eyebrow">VISÃO GERAL</div><h1 class="page-title h2 mb-1">Seu dia no pet shop</h1>
-    <p class="subtle mb-0">{{ hoje.strftime('%d/%m/%Y') }}</p>
+    <div class="eyebrow">{{ hoje|data_extenso }}</div>
+    <h1 class="page-title">{% set h = agora[:2]|int %}{{ 'Bom dia' if h < 12 else ('Boa tarde' if h < 18 else 'Boa noite') }}, {{ current_user.nome.split(' ')[0] }}</h1>
+    <p class="lead-text">
+      {% if total_agendamentos %}{{ total_agendamentos }} atendimento{{ 's' if total_agendamentos != 1 }} hoje · {{ concluidos|length }} entregue{{ 's' if concluidos|length != 1 }}{% if a_seguir %} · próximo às {{ a_seguir[0].hora_inicio }}{% endif %}
+      {% else %}Nenhum atendimento marcado para hoje.{% endif %}
+    </p>
   </div>
-  <a class="btn btn-primary" href="{{ url_for('agenda.novo') }}"><i class="bi bi-plus-lg me-1"></i>Novo agendamento</a>
+  <div class="page-actions">
+    <a class="btn btn-light" href="{{ url_for('agenda.index') }}"><i class="bi bi-calendar3"></i>Abrir agenda</a>
+  </div>
 </div>
 
-<div class="row g-3 mb-4">
-  <div class="col-6 col-lg-3"><a class="text-decoration-none text-dark" href="{{ url_for('pacotes.renovacoes') }}"><div class="stat-card holiday-stat holiday-stat--sprig"><div class="stat-label">Renovações pendentes</div><div class="stat-value">{{ renovacoes_pendentes }}</div></div></a></div>
-  <div class="col-6 col-lg-3"><a class="text-decoration-none text-dark" href="{{ url_for('pacotes.index') }}"><div class="stat-card holiday-stat holiday-stat--snow"><div class="stat-label">Pacotes vencendo em 7 dias</div><div class="stat-value">{{ pacotes_vencendo }}</div></div></a></div>
-  <div class="col-6 col-lg-3"><a class="text-decoration-none text-dark" href="{{ url_for('hotel.index') }}"><div class="stat-card holiday-stat holiday-stat--paw"><div class="stat-label">Pets hospedados</div><div class="stat-value">{{ pets_hospedados }}</div></div></a></div>
-  <div class="col-6 col-lg-3"><a class="text-decoration-none text-dark" href="{{ url_for('hotel.index') }}"><div class="stat-card holiday-stat holiday-stat--gift"><div class="stat-label">Entradas / saídas hoje</div><div class="stat-value">{{ entradas_hoje }} / {{ saidas_hoje }}</div></div></a></div>
+<div class="kpi-grid">
+  {{ kpi('Atendimentos hoje', total_agendamentos, (status_count.get('Entregue', 0) ~ ' entregues · ' ~ (em_andamento|length) ~ ' em curso'), url_for('agenda.index'), 'bi-calendar-check', extra_class='holiday-stat holiday-stat--gold') }}
+  {{ kpi('Previsto hoje', total_previsto|brl, 'Atendimentos, pacotes e hotel', url_for('financeiro.index', data_ini=hoje.isoformat(), data_fim=hoje.isoformat()), 'bi-receipt', extra_class='holiday-stat holiday-stat--pine') }}
+  {{ kpi('Recebido hoje', total_recebido|brl, (a_receber_hoje|length ~ ' atendimento' ~ ('s' if a_receber_hoje|length != 1 else '') ~ ' a receber'), url_for('financeiro.index', data_ini=hoje.isoformat(), data_fim=hoje.isoformat()), 'bi-cash-coin', extra_class='holiday-stat holiday-stat--ribbon') }}
+  {{ kpi('Tempo livre hoje', (janelas|sum(attribute='minutos'))|duracao if janelas else '—', (janelas|length ~ ' janela' ~ ('s' if janelas|length != 1 else '') ~ ' disponíve' ~ ('is' if janelas|length != 1 else 'l')) if janelas else 'Agenda cheia ou encerrada', url_for('agenda.index'), 'bi-hourglass', extra_class='holiday-stat holiday-stat--spark') }}
 </div>
 
-<div class="row g-3 mb-4">
-  <div class="col-6 col-lg-3">
-    <div class="stat-card holiday-stat holiday-stat--gold">
-      <div class="d-flex justify-content-between align-items-start">
-        <div>
-          <div class="stat-label">Agendamentos hoje</div>
-          <div class="stat-value">{{ total_agendamentos }}</div>
+<div class="row g-4">
+  <div class="col-lg-7 col-xl-8">
+    <div class="gap-section">
+      {% if em_andamento %}
+      <section>
+        <div class="panel-head mb-2"><h2 class="section-title">Em andamento</h2><span class="hint">{{ em_andamento|length }} pet{{ 's' if em_andamento|length != 1 }} na loja</span></div>
+        <div class="schedule">{% for item in em_andamento %}{{ appointment_card(item) }}{% endfor %}</div>
+      </section>
+      {% endif %}
+
+      <section class="holiday-panel holiday-panel--agenda">
+        <div class="panel-head mb-2">
+          <h2 class="section-title holiday-panel-title holiday-panel-title--sprig">A seguir</h2>
+          <a class="btn btn-sm btn-ghost" href="{{ url_for('agenda.index') }}">Ver dia completo <i class="bi bi-arrow-right"></i></a>
         </div>
-        <div class="stat-icon"><i class="bi bi-calendar-check"></i></div>
-      </div>
-    </div>
-  </div>
-  <div class="col-6 col-lg-3">
-    <div class="stat-card holiday-stat holiday-stat--pine">
-      <div class="stat-label">Previsto hoje</div>
-      <div class="stat-value">{{ total_previsto|brl }}</div>
-    </div>
-  </div>
-  <div class="col-6 col-lg-3">
-    <div class="stat-card holiday-stat holiday-stat--ribbon">
-      <div class="stat-label">Recebido hoje</div>
-      <div class="stat-value">{{ total_recebido|brl }}</div>
-    </div>
-  </div>
-  <div class="col-6 col-lg-3">
-    <div class="stat-card holiday-stat holiday-stat--spark">
-      <div class="stat-label">Clientes / Pets</div>
-      <div class="stat-value">{{ total_tutores }} / {{ total_pets }}</div>
-    </div>
-  </div>
-</div>
+        {% if a_seguir %}
+          <div class="schedule">{% for item in a_seguir %}{{ appointment_card(item) }}{% endfor %}</div>
+        {% elif agendamentos_hoje %}
+          <div class="panel">{{ empty_state('bi-check2-all', 'Nada mais na fila por hoje', 'Todos os atendimentos marcados já começaram ou terminaram.') }}</div>
+        {% else %}
+          <div class="panel holiday-empty holiday-empty--snow">{{ empty_state('bi-calendar-heart', 'Nenhum agendamento para hoje', 'Comece pelo primeiro horário livre.', url_for('agenda.novo'), 'Novo agendamento') }}</div>
+        {% endif %}
+      </section>
 
-<div class="row g-3">
-  <div class="col-lg-8">
-    <div class="card card-soft p-3 p-md-4 holiday-panel holiday-panel--agenda">
-      <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
-        <h2 class="h5 fw-bold mb-0 holiday-panel-title holiday-panel-title--sprig">Agenda de hoje</h2>
-        <a href="{{ url_for('agenda.index') }}" class="btn btn-outline-primary btn-sm">Ver agenda</a>
-      </div>
-      {% if agendamentos_hoje %}
-        <div class="vstack gap-3">
-          {% for item in agendamentos_hoje %}
-            <a href="{{ url_for('agenda.detalhe', agendamento_id=item.id) }}" class="text-decoration-none text-dark">
-              <div class="appointment-row d-flex align-items-center justify-content-between bg-light rounded-4 p-3">
-                <div>
-                  <div class="fw-bold">{{ item.hora_inicio }} - {{ item.pet.nome }}</div>
-                  <div class="subtle small">{{ item.tutor.nome }} • {{ item.servicos_descricao }} • <span class="sensitive-value">{{ item.valor_resumo }}</span></div>
-                </div>
-                <span class="badge text-bg-{{ item.badge_class }} rounded-pill">{{ item.status }}</span>
-              </div>
+      {% if janelas %}
+      <section class="panel">
+        <div class="panel-head"><h2 class="section-title">Horários livres hoje</h2><span class="hint">Toque para agendar</span></div>
+        <div class="d-flex flex-wrap gap-2">
+          {% for j in janelas %}
+          <a class="chip" href="{{ url_for('agenda.novo', data=hoje.isoformat(), hora_inicio=j.inicio) }}"><i class="bi bi-plus-lg"></i><span class="num">{{ j.inicio }}–{{ j.fim }}</span><span class="count">{{ j.minutos|duracao }}</span></a>
+          {% endfor %}
+        </div>
+      </section>
+      {% endif %}
+    </div>
+  </div>
+
+  <aside class="col-lg-5 col-xl-4">
+    <div class="gap-section">
+      <section class="panel holiday-panel holiday-panel--next">
+        <div class="panel-head"><h2 class="section-title holiday-panel-title holiday-panel-title--paw">Precisa de atenção</h2></div>
+        {% set itens_atencao = [
+          (renovacoes_pendentes, 'bi-arrow-repeat', 'ai-warn', 'Renovações aguardando decisão', 'Pacotes vencidos sem decisão de renovar', url_for('pacotes.renovacoes')),
+          (pacotes_vencendo, 'bi-alarm', 'ai-info', 'Pacotes vencem em até 7 dias', 'Avise o tutor antes do vencimento', url_for('pacotes.index', situacao='vencendo')),
+          (pacotes_nao_pagos, 'bi-ticket-perforated', 'ai-danger', 'Pacotes com pagamento pendente', 'Inclui pacotes encerrados ainda não pagos', url_for('pacotes.index', situacao='pendente', status='')),
+          (pendentes_anteriores_qtd, 'bi-cash-coin', 'ai-danger', 'Atendimentos anteriores não pagos', 'Últimos 30 dias', url_for('financeiro.index', data_ini=inicio_pend.isoformat(), data_fim=hoje.isoformat())),
+        ] %}
+        {% set ns = namespace(algum=False) %}
+        <div class="alert-list">
+          {% for qtd, icon, tone, title, text, href in itens_atencao if qtd %}
+            {% set ns.algum = True %}
+            <a class="alert-item text-decoration-none text-reset" href="{{ href }}">
+              <span class="ai-icon {{ tone }}"><i class="bi {{ icon }}"></i></span>
+              <span class="min-w-0"><span class="ai-title d-block">{{ title }}</span><span class="ai-text d-block">{% if icon == 'bi-cash-coin' %}{{ pendentes_anteriores_valor|brl }} · {% endif %}{{ text }}</span></span>
+              <span class="pill pill-neutral no-dot pill-lg">{{ qtd }}</span>
             </a>
           {% endfor %}
         </div>
-      {% else %}
-        <div class="text-center py-5 holiday-empty holiday-empty--snow">
-          <i class="bi bi-calendar-heart display-5 text-muted"></i>
-          <p class="subtle mt-2">Nenhum agendamento para hoje.</p>
-          <a class="btn btn-primary" href="{{ url_for('agenda.novo') }}">Criar primeiro agendamento</a>
+        {% if not ns.algum %}<p class="subtle mb-0"><i class="bi bi-check2-circle text-success"></i> Nenhuma pendência no momento.</p>{% endif %}
+      </section>
+
+      <section class="panel holiday-panel holiday-panel--actions">
+        <div class="panel-head"><h2 class="section-title holiday-panel-title holiday-panel-title--star">Hotelzinho</h2><a class="btn btn-sm btn-ghost" href="{{ url_for('hotel.index') }}">Abrir</a></div>
+        <div class="facts" style="grid-template-columns:repeat(3,minmax(0,1fr))">
+          <a class="fact text-decoration-none holiday-stat holiday-stat--paw" href="{{ url_for('hotel.index') }}"><div class="fact-label">Na casa</div><div class="fact-value">{{ pets_hospedados }}</div></a>
+          <a class="fact text-decoration-none holiday-stat holiday-stat--gift" href="{{ url_for('hotel.index') }}"><div class="fact-label">Entradas</div><div class="fact-value">{{ entradas_hoje }}</div></a>
+          <a class="fact text-decoration-none" href="{{ url_for('hotel.index') }}"><div class="fact-label">Saídas</div><div class="fact-value">{{ saidas_hoje }}</div></a>
         </div>
-      {% endif %}
-    </div>
-  </div>
-  <div class="col-lg-4">
-    <div class="card card-soft p-3 p-md-4 mb-3 holiday-panel holiday-panel--next">
-      <h2 class="h5 fw-bold mb-3 holiday-panel-title holiday-panel-title--paw">Próximo atendimento</h2>
-      {% if proximo %}
-        <div class="timeline-item">
-          <div class="fw-bold">{{ proximo.hora_inicio }} - {{ proximo.pet.nome }}</div>
-          <div class="subtle">{{ proximo.servicos_descricao_completa }}</div>
-          <a class="btn btn-outline-primary btn-sm mt-3" href="{{ url_for('agenda.detalhe', agendamento_id=proximo.id) }}">Abrir</a>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head"><h2 class="section-title">Atalhos</h2></div>
+        <div class="d-grid gap-2" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+          <a href="{{ url_for('tutores.novo') }}" class="btn btn-light justify-content-start"><i class="bi bi-person-plus"></i>Novo tutor</a>
+          <a href="{{ url_for('pets.novo') }}" class="btn btn-light justify-content-start"><i class="bi bi-heart"></i>Novo pet</a>
+          <a href="{{ url_for('pacotes.cliente_novo') }}" class="btn btn-light justify-content-start"><i class="bi bi-ticket-perforated"></i>Vender pacote</a>
+          <a href="{{ url_for('hotel.novo') }}" class="btn btn-light justify-content-start"><i class="bi bi-house-heart"></i>Hospedagem</a>
         </div>
-      {% else %}
-        <p class="subtle mb-0">Sem próximo atendimento ativo hoje.</p>
-      {% endif %}
+        <p class="small subtle mt-3 mb-0">{{ total_tutores }} clientes ativos · {{ total_pets }} pets cadastrados</p>
+      </section>
     </div>
-    <div class="card card-soft p-3 p-md-4 holiday-panel holiday-panel--actions">
-      <h2 class="h5 fw-bold mb-3 holiday-panel-title holiday-panel-title--star">Ações rápidas</h2>
-      <div class="d-grid gap-2">
-        <a href="{{ url_for('tutores.novo') }}" class="btn btn-light text-start"><i class="bi bi-person-plus me-2"></i>Cadastrar tutor</a>
-        <a href="{{ url_for('pets.novo') }}" class="btn btn-light text-start"><i class="bi bi-heart me-2"></i>Cadastrar pet</a>
-        <a href="{{ url_for('servicos.index') }}" class="btn btn-light text-start"><i class="bi bi-scissors me-2"></i>Serviços e preços</a>
-        <a href="{{ url_for('pacotes.index') }}" class="btn btn-light text-start"><i class="bi bi-ticket-perforated me-2"></i>Pacotes e saldos</a>
-        <a href="{{ url_for('pacotes.renovacoes') }}" class="btn btn-light text-start"><i class="bi bi-arrow-repeat me-2"></i>Renovações</a>
-        <a href="{{ url_for('hotel.index') }}" class="btn btn-light text-start"><i class="bi bi-house-heart me-2"></i>Hotelzinho</a>
-        <a href="{{ url_for('financeiro.index') }}" class="btn btn-light text-start"><i class="bi bi-cash-coin me-2"></i>Financeiro</a>
-      </div>
-    </div>
-  </div>
+  </aside>
 </div>
 {% endblock %}
