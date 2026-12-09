@@ -196,7 +196,7 @@
   </section>
 </div>
 
-<div class="dash-grid cols-2">
+<div class="dash-grid cols-3-1">
   <section class="panel">
     <div class="panel-head"><h2 class="section-title">Composição por origem</h2></div>
     <div class="grid-scroll">
@@ -213,13 +213,13 @@
     <p class="definition mb-0">Recebido inclui pagamentos feitos no período por itens de outros períodos. “A receber” considera só os itens do período.</p>
   </section>
   <section class="panel">
-    <div class="panel-head"><h2 class="section-title">Crescimento mensal</h2><span class="hint">faturamento por competência</span></div>
+    <div class="panel-head"><h2 class="section-title">Crescimento mensal</h2><span class="hint">faturamento por competência · var. sobre o mês anterior</span></div>
     <table class="mini-table">
-      <thead><tr><th>Mês</th><th class="num">Faturamento</th><th class="num">vs mês anterior</th></tr></thead>
+      <thead><tr><th>Mês</th><th class="num">Valor</th><th class="num">Var.</th></tr></thead>
       <tbody>
         {% for l in mensal.linhas|reverse %}
-        <tr><td>{{ l.mes }}{% if l.parcial %} <span class="subtle small">(até hoje)</span>{% endif %}</td><td class="num">{{ money(l.valor) }}</td>
-          <td class="num">{% if l.parcial %}<span class="subtle small">em andamento</span>{% elif l.variacao is none %}<span class="subtle">—</span>{% else %}<span class="delta {{ 'delta-up' if l.variacao > 0 else ('delta-down' if l.variacao < 0 else 'delta-flat') }}">{{ ('%+.1f' % l.variacao)|replace('.', ',') }}%</span>{% endif %}</td></tr>
+        <tr><td>{{ l.mes }}{% if l.parcial %} <span class="subtle small text-nowrap">(parcial)</span>{% endif %}</td><td class="num">{{ money(l.valor) }}</td>
+          <td class="num">{% if l.parcial %}<span class="subtle">—</span>{% elif l.variacao is none %}<span class="subtle">—</span>{% else %}<span class="delta {{ 'delta-up' if l.variacao > 0 else ('delta-down' if l.variacao < 0 else 'delta-flat') }}">{{ ('%+.1f' % l.variacao)|replace('.', ',') }}%</span>{% endif %}</td></tr>
         {% endfor %}
       </tbody>
     </table>
