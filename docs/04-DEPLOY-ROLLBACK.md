@@ -22,7 +22,8 @@ Branch: `redesign/saas-dashboard`. **Nada foi publicado.** Um push em `main` dis
 4. Fazer um backup do banco de produção, por precaução, mesmo sem migração:
    - SQLite: `python -m flask --app run.py backup-db backups/antes-redesign.db`
    - PostgreSQL: `pg_dump --format=custom --file=antes-redesign.dump "$DATABASE_URL"`
-5. Escolher um horário de baixo movimento (fora do expediente). O deploy reinicia a aplicação.
+5. Confirmar que o banco de destino já tem as colunas do commit `902b1b1` (exclusão de agendamento: `agendamentos.excluido_em`), que já está no `main`. Bancos copiados antes dele dão `no such column: agendamentos.excluido_em` em qualquer tela. A correção é a de `UPGRADE.md`: backup, `python -m scripts.validate_migration <banco>` e `flask upgrade-safe`, que só acrescenta colunas e pode ser repetido.
+6. Escolher um horário de baixo movimento (fora do expediente). O deploy reinicia a aplicação.
 
 ## Publicação
 
