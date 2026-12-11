@@ -314,6 +314,31 @@ class SchedulingTests(unittest.TestCase):
         self.assertEqual(Inputs(html).fields['data']['value'], self.day.isoformat())
         self.assertIn('let horarioPreferido = "09:00";', html)
 
+    def test_empty_pet_fields_do_not_render_or_save_none(self):
+        html = self.client.get(f'/pets/{self.pet.id}/editar').get_data(as_text=True)
+        self.assertNotIn('None', html)
+        form = {'nome': self.pet.nome, 'tutor_id': str(self.tutor.id), 'porte': self.pet.porte,
+                'raca': '', 'idade': '', 'peso': '', 'observacoes': '', 'restricoes': '', 'ativo': 'on'}
+        self.assertEqual(self.client.post(f'/pets/{self.pet.id}/editar', data=form).status_code, 302)
+        db.session.expire_all()
+        self.assertIsNone(db.session.get(Pet, self.pet.id).restricoes)
+        item = self.book()
+        self.assertNotIn('Restrições do pet', self.client.get(f'/agenda/{item.id}').get_data(as_text=True))
+
+    def test_cleanup_clears_only_literal_none_texts(self):
+        from app import limpar_textos_none
+        self.pet.restricoes = 'None'
+        self.pet.observacoes = 'None'
+        self.sibling.restricoes = 'Alergia a shampoo'
+        db.session.commit()
+        self.assertEqual(limpar_textos_none(aplicar=False), 2)
+        self.assertEqual(self.pet.restricoes, 'None')
+        self.assertEqual(limpar_textos_none(aplicar=True), 2)
+        db.session.expire_all()
+        self.assertIsNone(db.session.get(Pet, self.pet.id).restricoes)
+        self.assertIsNone(db.session.get(Pet, self.pet.id).observacoes)
+        self.assertEqual(db.session.get(Pet, self.sibling.id).restricoes, 'Alergia a shampoo')
+
     def assert_prefilled_from_package(self, html):
         self.assertIn(f'<option value="{self.tutor.id}" selected>', html)
         self.assertIn(f'<option value="{self.sibling.id}" selected>', html)

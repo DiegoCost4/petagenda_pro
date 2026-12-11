@@ -7,7 +7,7 @@ import click
 from flask import Flask, render_template
 from flask_login import LoginManager, current_user
 from flask_migrate import Migrate
-from sqlalchemy import inspect, text
+from sqlalchemy import String, Text, func, inspect, select, text
 from .extensions import db
 from .models import User, HorarioFuncionamento, Servico, Pet, HotelConfig, SystemSetting
 from .package_validity import VALIDADE_DIAS
@@ -27,6 +27,9 @@ def load_user(user_id):
 def create_app():
     app = Flask(__name__, instance_relative_config=True)
     app.config.from_object("config.Config")
+    # Campo vazio (None) vira texto vazio nos templates. Sem isso, "{{ pet.restricoes }}"
+    # escreve "None" nos formulários de edição e o texto é salvo de volta no banco.
+    app.jinja_env.finalize = lambda value: "" if value is None else value
 
     Path(app.config["UPLOAD_FOLDER"]).mkdir(parents=True, exist_ok=True)
     Path(app.instance_path).mkdir(parents=True, exist_ok=True)
@@ -193,6 +196,16 @@ def register_commands(app):
         """Confere e aplica apenas estruturas aditivas; faça backup antes em produção."""
         ensure_schema(app)
         click.echo("Estrutura aditiva verificada.")
+    @app.cli.command("limpar-none")
+    @click.option("--aplicar", is_flag=True, help="Grava a correção; sem esta opção apenas lista o que seria alterado.")
+    def limpar_none_command(aplicar):
+        """Esvazia campos de texto salvos com a palavra "None" por engano; faça backup antes."""
+        total = limpar_textos_none(aplicar)
+        if aplicar:
+            click.echo(f"{total} campo(s) corrigido(s).")
+        else:
+            click.echo(f"{total} campo(s) seriam corrigidos. Rode com --aplicar para gravar.")
+
     @app.cli.command("init-db")
     def init_db_command():
         """Cria as tabelas e dados iniciais."""
@@ -206,6 +219,26 @@ def register_commands(app):
         """Cria dados iniciais sem recriar tabelas."""
         seed_defaults()
         click.echo("Dados iniciais verificados/criados.")
+
+
+def limpar_textos_none(aplicar=False):
+    """Troca por NULL os textos opcionais gravados como "None" pelos formulários de edição."""
+    total = 0
+    for table in db.metadata.sorted_tables:
+        for column in table.columns:
+            if not column.nullable or not isinstance(column.type, (String, Text)):
+                continue
+            filtro = column == "None"
+            quantidade = db.session.execute(select(func.count()).select_from(table).where(filtro)).scalar()
+            if not quantidade:
+                continue
+            click.echo(f"{table.name}.{column.name}: {quantidade}")
+            total += quantidade
+            if aplicar:
+                db.session.execute(table.update().where(filtro).values({column.name: None}))
+    if aplicar:
+        db.session.commit()
+    return total
 
 
 def seed_defaults():
