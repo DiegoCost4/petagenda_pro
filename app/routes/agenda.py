@@ -30,17 +30,27 @@ def parse_date_or_today(value):
 
 
 def render_agendamento_form(agendamento, tutores, servicos, data_padrao, selected_servico_ids=None):
+    # Vindo do detalhe do pacote: tutor, pet e serviço são sempre preenchidos;
+    # o pacote só é aplicado se puder ser consumido na data do agendamento.
+    origem_pacote = None
     prefill_package = None
     if not agendamento and request.method == "GET":
         candidate_id = request.args.get("pacote_cliente_id", type=int)
-        candidate = db.session.get(PacoteCliente, candidate_id) if candidate_id else None
-        if candidate and candidate.pode_consumir(candidate.pacote.servico_id, parse_date_or_today(data_padrao)):
-            prefill_package = candidate
+        origem_pacote = db.session.get(PacoteCliente, candidate_id) if candidate_id else None
+        if origem_pacote and not request.args.get("data") and origem_pacote.data_inicio > date.today():
+            data_padrao = origem_pacote.data_inicio.strftime("%Y-%m-%d")
+        if origem_pacote and origem_pacote.pacote and origem_pacote.pode_consumir(origem_pacote.pacote.servico_id, parse_date_or_today(data_padrao)):
+            prefill_package = origem_pacote
     if selected_servico_ids is None:
-        selected_servico_ids = agendamento.servico_ids if agendamento else ([prefill_package.pacote.servico_id] if prefill_package else [])
+        if agendamento:
+            selected_servico_ids = agendamento.servico_ids
+        elif origem_pacote and origem_pacote.pacote:
+            selected_servico_ids = [origem_pacote.pacote.servico_id]
+        else:
+            selected_servico_ids = []
     dados = request.form if request.method == "POST" else request.args
-    selected_tutor_id = dados.get("tutor_id", type=int) or (agendamento.tutor_id if agendamento else (prefill_package.tutor_id if prefill_package else None))
-    selected_pet_id = dados.get("pet_id", type=int) or (agendamento.pet_id if agendamento else (prefill_package.pet_id if prefill_package else None))
+    selected_tutor_id = dados.get("tutor_id", type=int) or (agendamento.tutor_id if agendamento else (origem_pacote.tutor_id if origem_pacote else None))
+    selected_pet_id = dados.get("pet_id", type=int) or (agendamento.pet_id if agendamento else (origem_pacote.pet_id if origem_pacote else None))
     selected_hora_inicio = dados.get("hora_inicio", "") or (agendamento.hora_inicio if agendamento else "")
     pets_tutor = Pet.query.filter_by(tutor_id=selected_tutor_id, ativo=True).order_by(Pet.nome).all() if selected_tutor_id else []
     return render_template(

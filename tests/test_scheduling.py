@@ -314,6 +314,44 @@ class SchedulingTests(unittest.TestCase):
         self.assertEqual(Inputs(html).fields['data']['value'], self.day.isoformat())
         self.assertIn('let horarioPreferido = "09:00";', html)
 
+    def assert_prefilled_from_package(self, html):
+        self.assertIn(f'<option value="{self.tutor.id}" selected>', html)
+        self.assertIn(f'<option value="{self.sibling.id}" selected>', html)
+        self.assertRegex(html, rf'name="servico_ids" value="{self.bath.id}"[^>]*checked')
+        self.assertNotRegex(html, rf'name="servico_ids" value="{self.extra.id}"[^>]*checked')
+
+    def test_package_detail_button_prefills_schedule_and_applies_package(self):
+        model = Pacote(servico=self.bath, nome='Mensal', quantidade_atendimentos=4, validade_dias=30, valor=180)
+        package = PacoteCliente(pacote=model, tutor=self.tutor, pet=self.sibling,
+                                data_inicio=self.day, data_fim=date(2030, 2, 1), quantidade_total=4, valor=180)
+        db.session.add(package)
+        db.session.commit()
+
+        detail = self.client.get(f'/pacotes/cliente/{package.id}').get_data(as_text=True)
+        self.assertIn(f'href="/agenda/novo?pacote_cliente_id={package.id}"', detail)
+        self.assertIn('Agendar com este pacote', detail)
+
+        html = self.client.get('/agenda/novo', query_string={'pacote_cliente_id': package.id}).get_data(as_text=True)
+        self.assert_prefilled_from_package(html)
+        # Ciclo ainda não iniciado: a data sugerida é o início do ciclo, onde o pacote vale.
+        self.assertEqual(Inputs(html).fields['data']['value'], self.day.isoformat())
+        self.assertIn(f'const pacoteAtualId = {package.id};', html)
+
+    def test_package_detail_button_prefills_schedule_without_usable_package(self):
+        model = Pacote(servico=self.bath, nome='Mensal', quantidade_atendimentos=4, validade_dias=30, valor=180)
+        package = PacoteCliente(pacote=model, tutor=self.tutor, pet=self.sibling,
+                                data_inicio=date(2020, 1, 1), data_fim=date(2020, 2, 1), quantidade_total=4, valor=180)
+        db.session.add(package)
+        db.session.commit()
+
+        detail = self.client.get(f'/pacotes/cliente/{package.id}').get_data(as_text=True)
+        self.assertIn(f'href="/agenda/novo?pacote_cliente_id={package.id}"', detail)
+        self.assertIn('Agendar serviço', detail)
+
+        html = self.client.get('/agenda/novo', query_string={'pacote_cliente_id': package.id}).get_data(as_text=True)
+        self.assert_prefilled_from_package(html)
+        self.assertIn('const pacoteAtualId = null;', html)
+
 
 if __name__ == '__main__':
     unittest.main()

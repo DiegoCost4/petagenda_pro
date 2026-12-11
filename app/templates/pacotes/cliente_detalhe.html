@@ -14,6 +14,8 @@
   <div class="d-flex gap-2 align-items-center flex-wrap">
     {{ package_state_pill(pc) }}{{ package_pay_pill(pc) }}
     <a class="btn btn-light" href="{{ url_for('pacotes.cliente_editar', pacote_cliente_id=pc.id) }}"><i class="bi bi-pencil"></i>Editar</a>
+    {% set pacote_aplicavel = not fechado and pc.data_fim >= hoje and pc.saldo > 0 %}
+    <a class="btn btn-primary" href="{{ url_for('agenda.novo', pacote_cliente_id=pc.id) }}" title="Abre o agendamento com tutor, pet e serviço já preenchidos"><i class="bi bi-calendar-plus"></i>{{ 'Agendar com este pacote' if pacote_aplicavel else 'Agendar serviço' }}</a>
   </div>
 </div>
 
@@ -89,7 +91,6 @@
       <section class="panel">
         <div class="panel-head"><h2 class="section-title">Ações</h2></div>
         <div class="d-grid gap-2">
-          {% if pc.saldo_utilizavel > 0 %}<a class="btn btn-primary" href="{{ url_for('agenda.novo', pacote_cliente_id=pc.id) }}"><i class="bi bi-calendar-plus"></i>Agendar com este pacote</a>{% endif %}
           {% if pc.status == 'Ativo' and pc.data_inicio <= hoje <= pc.data_fim and not pc.proximo_ciclo %}
           <form method="post" action="{{ url_for('pacotes.renovar', pacote_cliente_id=pc.id) }}" data-confirm-title="Renovar antecipadamente?" data-confirm-ok="Renovar" data-confirm="Os {{ pc.saldo }} crédito(s) atuais permanecerão disponíveis até {{ pc.data_fim.strftime('%d/%m/%Y') }}. Novo ciclo: {{ pc.quantidade_total }} crédito(s), de {{ novo_inicio.strftime('%d/%m/%Y') }} a {{ novo_fim.strftime('%d/%m/%Y') }}.">
             <input type="hidden" name="decisao" value="Aprovada"><input type="hidden" name="antecipada" value="1">
