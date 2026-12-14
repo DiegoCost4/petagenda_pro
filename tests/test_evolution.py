@@ -131,6 +131,77 @@ class EvolutionTests(unittest.TestCase):
         self.client.post(f'/agenda/{booking.id}/status', data={'status': 'Confirmado'})
         self.assertEqual(booking.status, 'Confirmado')
 
+    def book_with_cycle(self, cycle, day):
+        booking = Agendamento(tutor=self.tutor, pet=self.pet, servico=self.service, data=day,
+                              hora_inicio='09:00', hora_fim='10:00', valor=0, status='Entregue')
+        db.session.add(booking)
+        db.session.flush()
+        db.session.add(UsoPacote(pacote_cliente=cycle, agendamento=booking, data_consumo=day, quantidade=1))
+        db.session.commit()
+        return booking
+
+    def test_early_close_starts_next_cycle_today(self):
+        from app.package_cycles import encerrar_e_renovar, TIPO_FIM_ANTECIPADO
+        today = date.today()
+        month1 = self.cycle(today - timedelta(days=12), today + timedelta(days=17))
+        month1.quantidade_total = 3
+        db.session.commit()
+        for days_ago in (12, 7, 1):
+            self.book_with_cycle(month1, today - timedelta(days=days_ago))
+        self.assertEqual(month1.saldo, 0)
+
+        month2 = encerrar_e_renovar(month1.id, self.user.id, hoje=today)
+        db.session.expire_all()
+        self.assertEqual(month1.status, 'Encerrado')
+        self.assertEqual(month1.encerrado_em, today)
+        self.assertEqual(month1.creditos_expirados, 0)
+        self.assertEqual(month1.consumidos, 3)
+        self.assertEqual((month2.data_inicio, month2.data_fim), (today, vencimento(today)))
+        self.assertEqual((month2.quantidade_total, month2.saldo), (3, 3))
+        self.assertEqual(month2.contrato_id, month1.id)
+        self.assertEqual(month2.ciclo_anterior_id, month1.id)
+        self.assertFalse(month2.pago)
+        self.assertEqual(month2.tipo_renovacao, TIPO_FIM_ANTECIPADO)
+        self.assertTrue(month2.pode_consumir(self.service.id, today))
+        self.assertEqual(RenovacaoPacote.query.filter_by(tipo=TIPO_FIM_ANTECIPADO).count(), 1)
+        with self.assertRaises(ValueError):
+            encerrar_e_renovar(month1.id, self.user.id, hoje=today)
+
+    def test_early_close_expires_unused_credits_and_blocks_future_bookings(self):
+        from app.package_cycles import encerrar_e_renovar
+        today = date.today()
+        cycle = self.cycle(today - timedelta(days=5), today + timedelta(days=24))
+        future = self.book_with_cycle(cycle, today + timedelta(days=3))
+        with self.assertRaisesRegex(ValueError, 'agendamento'):
+            encerrar_e_renovar(cycle.id, self.user.id, hoje=today)
+        self.assertEqual(PacoteCliente.query.count(), 1)
+
+        future.status = 'Cancelado'
+        db.session.commit()
+        renewed = encerrar_e_renovar(cycle.id, self.user.id, hoje=today)
+        db.session.expire_all()
+        self.assertEqual(cycle.creditos_expirados, 4)
+        self.assertEqual(renewed.saldo, 4)
+
+        not_started = self.cycle(today + timedelta(days=40), today + timedelta(days=69))
+        with self.assertRaises(ValueError):
+            encerrar_e_renovar(not_started.id, self.user.id, hoje=today)
+
+    def test_early_close_from_detail_page(self):
+        today = date.today()
+        cycle = self.cycle(today - timedelta(days=12), today + timedelta(days=17))
+        html = self.client.get(f'/pacotes/cliente/{cycle.id}').get_data(as_text=True)
+        self.assertIn('Encerrar antecipadamente e renovar', html)
+        response = self.client.post(f'/pacotes/cliente/{cycle.id}/encerrar-e-renovar')
+        self.assertEqual(response.status_code, 302)
+        db.session.expire_all()
+        novo = PacoteCliente.query.filter_by(ciclo_anterior_id=cycle.id).one()
+        self.assertTrue(response.location.endswith(f'/pacotes/cliente/{novo.id}'))
+        html = self.client.get(f'/pacotes/cliente/{novo.id}').get_data(as_text=True)
+        self.assertIn('Encerrar antecipadamente e renovar', html)
+        html = self.client.get(f'/pacotes/cliente/{cycle.id}').get_data(as_text=True)
+        self.assertNotIn('Encerrar antecipadamente e renovar', html)
+
     def test_renewal_panel_and_first_monthly_contract(self):
         today = date.today()
         old = self.cycle(today - timedelta(days=40), today - timedelta(days=11))

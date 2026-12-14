@@ -14,6 +14,61 @@ def pendencias(hoje=None):
             .order_by(PacoteCliente.data_fim, PacoteCliente.id).all())
 
 
+TIPO_FIM_ANTECIPADO = "Fim antecipado"
+
+
+def bloqueio_fim_antecipado(ciclo, hoje=None):
+    """Motivo que impede encerrar o ciclo hoje e já iniciar o próximo; None quando permitido."""
+    hoje = hoje or date.today()
+    if not ciclo or ciclo.status != "Ativo" or ciclo.encerrado_em:
+        return "Este ciclo já foi encerrado."
+    if ciclo.proximo_ciclo:
+        return "Este ciclo já tem um próximo ciclo programado."
+    if not ciclo.vigente_em(hoje):
+        return "Só é possível encerrar antecipadamente um ciclo em vigor hoje."
+    futuros = [uso.agendamento for uso in ciclo.usos
+               if uso.agendamento and uso.agendamento.is_ativo and uso.agendamento.data > hoje]
+    if futuros:
+        datas = ", ".join(sorted({ag.data.strftime("%d/%m") for ag in futuros}))
+        return f"Há agendamento(s) futuro(s) usando este ciclo ({datas}). Reagende ou retire o pacote deles antes."
+    return None
+
+
+def encerrar_e_renovar(ciclo_id, usuario_id, hoje=None):
+    """Exceção à regra: encerra o ciclo vigente hoje e inicia o próximo hoje, no mesmo contrato."""
+    hoje = hoje or date.today()
+    ciclo = db.session.get(PacoteCliente, ciclo_id)
+    motivo = bloqueio_fim_antecipado(ciclo, hoje)
+    if motivo:
+        raise ValueError(motivo)
+    expirados = ciclo.saldo
+    try:
+        changed = db.session.execute(update(PacoteCliente).where(
+            PacoteCliente.id == ciclo_id, PacoteCliente.status == "Ativo"
+        ).values(status="Encerrado", encerrado_em=hoje, creditos_expirados=expirados))
+        if changed.rowcount != 1:
+            raise ValueError("Este ciclo já foi decidido por outro usuário.")
+        novo = PacoteCliente(
+            pacote_id=ciclo.pacote_id, tutor_id=ciclo.tutor_id, pet_id=ciclo.pet_id,
+            contrato_id=ciclo.contrato_id or ciclo.id, ciclo_anterior_id=ciclo.id,
+            data_inicio=hoje, data_fim=vencimento(hoje), dia_ancora=hoje.day,
+            quantidade_total=ciclo.quantidade_total,
+            valor=ciclo.valor, pago=False, status="Ativo",
+            tipo_renovacao=TIPO_FIM_ANTECIPADO, aprovado_em=datetime.utcnow(), aprovado_por_id=usuario_id,
+        )
+        db.session.add(novo)
+        db.session.flush()
+        db.session.add(RenovacaoPacote(
+            ciclo_anterior_id=ciclo.id, novo_ciclo_id=novo.id, decisao="Aprovada",
+            tipo=TIPO_FIM_ANTECIPADO, usuario_id=usuario_id, creditos_expirados=expirados,
+        ))
+        db.session.commit()
+        return novo
+    except (IntegrityError, ValueError):
+        db.session.rollback()
+        raise
+
+
 def decidir(ciclo_id, usuario_id, decisao, antecipada=False, hoje=None):
     hoje = hoje or date.today()
     if decisao not in {"Aprovada", "Recusada"}:

@@ -7,7 +7,7 @@ from sqlalchemy import or_
 from sqlalchemy.orm import joinedload, selectinload
 from app.extensions import db
 from app.models import Pacote, PacoteCliente, Tutor, Pet, Servico, UsoPacote, Agendamento, RenovacaoPacote
-from app.package_cycles import VALIDADE_DIAS, decidir, pendencias, vencimento
+from app.package_cycles import VALIDADE_DIAS, bloqueio_fim_antecipado, decidir, encerrar_e_renovar, pendencias, vencimento
 from app.utils import FORMAS_PAGAMENTO, STATUS_PACOTE_CLIENTE
 
 bp = Blueprint("pacotes", __name__, url_prefix="/pacotes")
@@ -242,7 +242,12 @@ def cliente_detalhe(pacote_cliente_id):
     root_id = pacote_cliente.contrato_id or pacote_cliente.id
     ciclos = PacoteCliente.query.filter(or_(PacoteCliente.id == root_id, PacoteCliente.contrato_id == root_id)).order_by(PacoteCliente.data_inicio.desc(), PacoteCliente.id.desc()).all()
     hoje = date.today()
-    return render_template("pacotes/cliente_detalhe.html", pacote_cliente=pacote_cliente, usos=usos, ciclos=ciclos, hoje=hoje, formas=[forma for forma in FORMAS_PAGAMENTO if forma != "Pacote"], novo_inicio=pacote_cliente.data_fim + timedelta(days=1), novo_fim=vencimento(pacote_cliente.data_fim + timedelta(days=1)))
+    return render_template(
+        "pacotes/cliente_detalhe.html", pacote_cliente=pacote_cliente, usos=usos, ciclos=ciclos, hoje=hoje,
+        formas=[forma for forma in FORMAS_PAGAMENTO if forma != "Pacote"],
+        novo_inicio=pacote_cliente.data_fim + timedelta(days=1), novo_fim=vencimento(pacote_cliente.data_fim + timedelta(days=1)),
+        fim_antecipado_bloqueio=bloqueio_fim_antecipado(pacote_cliente, hoje), fim_antecipado_novo_fim=vencimento(hoje),
+    )
 
 
 @bp.route("/cliente/<int:pacote_cliente_id>/pagar", methods=["POST"])
@@ -299,6 +304,20 @@ def renovar(pacote_cliente_id):
         db.session.rollback()
         flash(str(exc) if isinstance(exc, ValueError) else "Este ciclo já foi decidido por outro usuário.", "warning")
         return redirect(request.referrer or url_for("pacotes.renovacoes"))
+
+
+@bp.route("/cliente/<int:pacote_cliente_id>/encerrar-e-renovar", methods=["POST"])
+@login_required
+def encerrar_antecipado(pacote_cliente_id):
+    db.get_or_404(PacoteCliente, pacote_cliente_id)
+    try:
+        novo = encerrar_e_renovar(pacote_cliente_id, current_user.id)
+    except (ValueError, IntegrityError) as exc:
+        db.session.rollback()
+        flash(str(exc) if isinstance(exc, ValueError) else "Este ciclo já foi decidido por outro usuário.", "warning")
+        return redirect(url_for("pacotes.cliente_detalhe", pacote_cliente_id=pacote_cliente_id))
+    flash("Ciclo anterior encerrado. Novo ciclo iniciado hoje; registre o pagamento quando receber.", "success")
+    return redirect(url_for("pacotes.cliente_detalhe", pacote_cliente_id=novo.id))
 
 
 @bp.route("/cliente/<int:pacote_cliente_id>/editar", methods=["GET", "POST"])
